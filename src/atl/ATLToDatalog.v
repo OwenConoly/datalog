@@ -1173,7 +1173,19 @@ Fixpoint gets_in_range (s : pATL_Sexpr' interp_type_tagged) : Prop :=
 
 Lemma get_R_opt_get_R {n} (t : dim_n n) (idxs : list Z) (r : R) :
   get_R_opt t idxs = Some r -> get_R t idxs = r.
-Admitted.
+Proof.
+  revert t idxs. induction n as [| n IH]; intros t idxs H.
+  - (* scalar: get_R_opt succeeds only on [] *)
+    destruct idxs as [| i rest]; cbn [get_R_opt] in H; [| discriminate].
+    assert (E : t = r) by congruence. subst r.
+    reflexivity.
+  - (* tensor: peel one index, the bounds check must have passed *)
+    destruct idxs as [| i rest]; cbn [get_R_opt] in H; [discriminate |].
+    match type of H with
+    | context [if ?c then _ else _] => destruct c eqn:Hb
+    end; [| discriminate].
+    simpl. apply IH. exact H.
+Qed.
 
 Lemma lower_pSexpr'_correct var ctx (e : pATL_Sexpr' (var_of var)) (e' : pATL_Sexpr' interp_type_tagged) idxs0 idxs0' next_varname datalog_expr hyps next_varname' :
   wf_pSexpr' ctx e e' ->
@@ -1437,7 +1449,10 @@ match e with
     match get_block_size (itervarZ 0%Z) dummy_tensor x with
     | [] => 0
     | k :: _ => k
-    end = Datatypes.length (interp_pATLexpr' x)
+    end = Datatypes.length (interp_pATLexpr' x) /\
+    exists sh,
+      consistent (interp_pATLexpr' x) (length (interp_pATLexpr' x), sh) /\
+      consistent (interp_pATLexpr' y) (length (interp_pATLexpr' y), sh)
 | Flatten _ e1 => lo_zero e1 /\
     let b := match get_block_size (itervarZ 0%Z) dummy_tensor e1 with
              | _ :: b :: _ => b
@@ -1564,6 +1579,29 @@ intros Hin Hrel Hc Hh Hinp.
     intros f Hf. apply Pftree.pftree.leaf. exact Hf.
 Qed.
 
+Lemma interp_vars (s : context) (l : list exprvar) (l' : list value) :
+  Forall2 (fun x y => map.get s x = Some y) l l' ->
+  Forall2 (expr.interp s) (map expr.var l) l'.
+Proof. 
+induction 1; simpl; constructor.
+- apply expr.interp_var. apply H.
+- assumption.
+Qed.
+
+Lemma of_list_combine_seq m (idxs : list Z) :
+  Forall2 (fun k y => map.get (map.of_list (combine (seq m (Datatypes.length idxs)) (map VZ idxs))) k = Some y)
+          (seq m (Datatypes.length idxs)) (map VZ idxs).
+Proof.
+  revert m. induction idxs as [| i idxs IH]; intros m; simpl.
+  - constructor.
+  - constructor.
+    * apply map.get_put_same.
+    * eapply List.Forall2_impl_strong; [exact (IH (S m)) |].
+      intros k y0 Hk Hin _. apply in_seq in Hin.
+      rewrite map.get_put_diff by lia. exact Hk.
+Qed.
+
+
 (* the substitution for both rules, stated with an exists so you never
    have to match a let-expression *)
 Lemma block_subst_ok (ctx : list (ctx_elt2 (var_of result) interp_type_tagged))
@@ -1577,7 +1615,31 @@ Lemma block_subst_ok (ctx : list (ctx_elt2 (var_of result) interp_type_tagged))
     map.get s (m + n) = Some v /\
     map.extends s (context_of ctx).
 Proof.
-Admitted.
+intros H H0 H1. subst n.
+exists (map.putmany (map.put (map.of_list (combine (seq m
+  (Datatypes.length idxs)) (map VZ idxs))) (m + Datatypes.length idxs) v) (context_of ctx)).
+assert (Hnone : forall k : nat, m <= k -> map.get (@context_of result ctx) k = None).
+- intros k Hk. unfold context_of.
+    eapply Map.get_of_list_not_In; try exact context_ok.
+    intro Hin. apply in_map_iff in Hin as ([k' v'] & Hk' & Hin). simpl in Hk'. subst k'.
+    unfold untag_zctx in Hin.
+    apply in_map_iff in Hin as ([a b] & E & Hin).
+    assert (a = k) by (inversion E; reflexivity). subst a.
+    assert (Hk2 : In k (map fst (zctx ctx))) by exact (in_map fst _ (k, b) Hin).
+    rewrite H0, <- in_rev, in_seq in Hk2. lia.
+- split; [| split; [| split]].
+  * apply interp_vars_putmany. apply H.
+  * apply interp_vars.
+    eapply List.Forall2_impl_strong; [apply of_list_combine_seq |].
+    intros k y Hk Hin _. apply in_seq in Hin. 
+    rewrite map.get_putmany_left by (apply Hnone; lia).
+    rewrite map.get_put_diff by lia.
+    exact Hk.
+  * assert (Hmiss : map.get (context_of ctx) (m + Datatypes.length idxs) = None) 
+    by (apply Hnone; lia). rewrite (map.get_putmany_left _ _ _ Hmiss). 
+    apply map.get_put_same.
+  * apply Map.extends_putmany_right.
+Qed.
 
 Definition ctx_depth (c : ctx_elt2 (var_of result) interp_type_tagged) : nat :=
   match c with
@@ -1598,20 +1660,153 @@ match c with
     end p tv
 end.
 
-Lemma get_R_opt_concat {n} (x y : dim_n (S n)) (i : Z) (rest : list Z) (v : R) :
+(* get returns the element nth_error finds; the default never matters *)
+Lemma get_nth_error {X} {H : TensorElem X} (l : list X) (i : Z) (w : X) :
+  (0 <= i)%Z -> nth_error l (Z.to_nat i) = Some w -> l _[ i ] = w.
+Proof.
+  intros Hi E.
+  destruct l as [| x l]; [destruct (Z.to_nat i); discriminate |].
+  unfold get.
+  destruct i as [| p | p]; [| | lia]; rewrite E; reflexivity.
+Qed.
+
+Lemma get_app_l {X} {H : TensorElem X} (l1 l2 : list X) (i : Z) :
+  (0 <= i < Z.of_nat (Datatypes.length l1))%Z ->
+  (l1 ++ l2) _[ i ] = l1 _[ i ].
+Proof.
+  intros Hi.
+  destruct (nth_error l1 (Z.to_nat i)) as [w |] eqn:E;
+    [| apply nth_error_None in E; lia].
+  rewrite (get_nth_error l1 i w) by (lia || exact E).
+  apply get_nth_error; [lia |].
+  rewrite nth_error_app1 by lia. exact E.
+Qed.
+
+Lemma get_app_r {X} {H : TensorElem X} (l1 l2 : list X) (i : Z) :
+  (Z.of_nat (Datatypes.length l1) <= i)%Z ->
+  (i - Z.of_nat (Datatypes.length l1) < Z.of_nat (Datatypes.length l2))%Z ->
+  (l1 ++ l2) _[ i ] = l2 _[ i - Z.of_nat (Datatypes.length l1) ].
+Proof.
+  intros Hge Hlt.
+  destruct (nth_error l2 (Z.to_nat (i - Z.of_nat (Datatypes.length l1)))) as [w |] eqn:E;
+    [| apply nth_error_None in E; lia].
+  rewrite (get_nth_error l2 _ w) by (lia || exact E).
+  apply get_nth_error; [lia |].
+  rewrite nth_error_app2 by lia.
+  replace (Z.to_nat i - Datatypes.length l1)
+    with (Z.to_nat (i - Z.of_nat (Datatypes.length l1))) by lia.
+  exact E.
+Qed.
+
+Lemma get_R_opt_concat {n} (x y : dim_n (S n)) (sh : shape)
+    (i : Z) (rest : list Z) (v : R) :
+  consistent x (Datatypes.length x, sh) ->
+  consistent y (Datatypes.length y, sh) ->
   get_R_opt (n := S n) (x <++> y) (i :: rest) = Some v ->
   ((i < Z.of_nat (Datatypes.length x))%Z /\ get_R_opt x (i :: rest) = Some v) \/
   ((Z.of_nat (Datatypes.length x) <= i)%Z /\
    get_R_opt y ((i - Z.of_nat (Datatypes.length x))%Z :: rest) = Some v).
-Admitted. 
+Proof.
+  intros Hx Hy H.
+  assert (E : get_R_opt (n := S n) (x <++> y) (i :: rest)
+            = get_R_opt (n := S n) (x ++ y) (i :: rest)).
+  { f_equal. eapply concat_is_app; eassumption. }
+  rewrite E in H.
+  cbn [get_R_opt] in H.
+  match type of H with
+  | context [if ?c then _ else _] => destruct c eqn:Hb
+  end; [| discriminate].
+  apply Bool.andb_true_iff in Hb. destruct Hb as [Hb0 Hb1].
+  apply Z.leb_le in Hb0. apply Z.ltb_lt in Hb1.
+  rewrite length_app in Hb1.
+  destruct (Z.lt_ge_cases i (Z.of_nat (Datatypes.length x))) as [Hlt | Hge].
+  - (* entry comes from x *)
+    left. split; [exact Hlt |].
+    rewrite get_app_l in H by (split; [exact Hb0 | exact Hlt]).
+    simpl. rewrite H.
+    match goal with
+    | |- context [if ?c then _ else _] => destruct c eqn:C
+    end; [reflexivity |].
+    apply Bool.andb_false_iff in C. 
+    exfalso.
+    destruct C as [C | C]; [apply Z.leb_gt in C; lia |].
+    apply Z.ltb_ge in C.
+    exact (Z.lt_irrefl i (Z.lt_le_trans _ _ _ Hlt C)).
+  - (* entry comes from y, shifted by length x *)
+    right. split; [exact Hge |].
+    assert (Hj0 : (0 <= i - Z.of_nat (Datatypes.length x))%Z).
+    { apply Z.le_0_sub. exact Hge. }
+    assert (Hj1 : (i - Z.of_nat (Datatypes.length x) < Z.of_nat (Datatypes.length y))%Z).
+    { apply Z.lt_sub_lt_add_l. rewrite <- Znat.Nat2Z.inj_add. exact Hb1. }
+    rewrite get_app_r in H by assumption.
+    simpl.
+    match goal with
+    | |- context [if ?c then _ else _] => destruct c eqn:C
+    end.
+    + exact H.
+    + exfalso.
+      apply Bool.andb_false_iff in C.
+      destruct C as [C | C].
+      * apply Z.leb_gt in C. exact (Z.lt_irrefl _ (Z.lt_le_trans _ _ _ C Hj0)).
+      * apply Z.ltb_ge in C. exact (Z.lt_irrefl _ (Z.lt_le_trans _ _ _ Hj1 C)).
+Qed.
+
+Lemma eval_total_wf (ctx : list (ctx_elt2 (var_of result) interp_type_tagged))
+    (k1 : pZexpr' (var_of result tZ)) (k2 : pZexpr' (interp_type_tagged tZ)) :
+  wf_pZexpr' (zctx ctx) k1 k2 -> eval_pZexpr'_total k1 = eval_pZexpr'_total k2.
+Proof.
+intros H.
+  induction H; cbn [eval_pZexpr'_total].
+  all: try reflexivity.
+  all: try (rewrite IHwf_pZexpr'1, IHwf_pZexpr'2; reflexivity).
+  all: try (rewrite IHwf_pZexpr'; reflexivity).
+Qed.
 
 Lemma get_block_size_wf ctx n (e : pATLexpr' (var_of result) n)
     (e' : pATLexpr' interp_type_tagged n) :
   wf_pATL_expr' ctx n e e' ->
   get_block_size 0 (fun _ => (true_rel, 0)) e = get_block_size (itervarZ 0%Z) dummy_tensor e'.
-Admitted.
+Proof.
+intros Hwf.
+    induction Hwf; cbn [get_block_size].
+  - (* Gen *)
+    pose proof (eval_total_wf _ _ _ H) as Elo.
+    pose proof (eval_total_wf _ _ _ H0) as Ehi.
+    simpl in Elo, Ehi.
+    rewrite (H2 0 (itervarZ 0%Z)).
+    match goal with |- context [@eval_pZexpr'_total ?v1 hi1] =>
+    match goal with |- context [@eval_pZexpr'_total ?v2 hi2] =>
+      assert (Eh : @eval_pZexpr'_total v1 hi1 = @eval_pZexpr'_total v2 hi2) by exact Ehi end end.
+    match goal with |- context [@eval_pZexpr'_total ?v1 lo1] =>
+    match goal with |- context [@eval_pZexpr'_total ?v2 lo2] =>
+      assert (El : @eval_pZexpr'_total v1 lo1 = @eval_pZexpr'_total v2 lo2) by exact Elo end end.
+    rewrite Eh, El. reflexivity.
+  - (* Sum *)
+    exact (H2 0 (itervarZ 0%Z)).
+  - (* Guard *)
+    exact IHHwf.
+  - (* Lbind *)
+    exact (H0 (true_rel, 0) (dummy_tensor n)).
+  - (* Concat *)
+    rewrite IHHwf1, IHHwf2. reflexivity.
+  - (* Flatten *)
+    rewrite IHHwf. reflexivity.
+  - (* Split *)
+    rewrite (eval_total_wf _ _ _ H), IHHwf. reflexivity.
+  - (* Transpose *)
+    rewrite IHHwf. reflexivity.
+  - (* Truncr *)
+    rewrite (eval_total_wf _ _ _ H), IHHwf. reflexivity.
+  - (* Truncl *)
+    rewrite (eval_total_wf _ _ _ H), IHHwf. reflexivity.
+  - (* Padr *)
+    rewrite (eval_total_wf _ _ _ H), IHHwf. reflexivity.
+  - (* Padl *)
+    rewrite (eval_total_wf _ _ _ H), IHHwf. reflexivity.
+  - (* Scalar *)
+    reflexivity.
+Qed.
 
-Locate flatten.
 Lemma get_R_opt_flatten {n} (t : dim_n (S (S n))) (b : nat) k rest v :
   0 < b ->
   Forall (fun row => Datatypes.length row = b) t ->
@@ -1619,10 +1814,6 @@ Lemma get_R_opt_flatten {n} (t : dim_n (S (S n))) (b : nat) k rest v :
   get_R_opt t ((k / Z.of_nat b)%Z :: (k mod Z.of_nat b)%Z :: rest) = Some v.
 Admitted.
 
-Lemma eval_total_wf (ctx : list (ctx_elt2 (var_of result) interp_type_tagged))
-    (k1 : pZexpr' (var_of result tZ)) (k2 : pZexpr' (interp_type_tagged tZ)) :
-  wf_pZexpr' (zctx ctx) k1 k2 -> eval_pZexpr'_total k1 = eval_pZexpr'_total k2.
-Admitted.
 
 Locate split.
 Print interp_pATLexpr'.
@@ -1791,7 +1982,7 @@ Proof.
       exact IHv.
   - (* concat: a little long since claude wrote it ... *)
     intros m idxs0' Hlz Hmap Hrev Hlen Hcompl.
-    simpl in Hlz. destruct Hlz as (Hlx & Hly & Hsize).
+    simpl in Hlz. destruct Hlz as (Hlx & Hly & Hsize & sh & Hcx & Hcy).
     pose proof (IHHwf1 m idxs0' Hlx Hmap Hrev Hlen Hcompl) as IHx.
     pose proof (IHHwf2 m idxs0' Hly Hmap Hrev Hlen Hcompl) as IHy.
     unfold complete_at. intros idxs val Hget.
@@ -1809,7 +2000,8 @@ Proof.
     { unfold len1.
       rewrite (get_block_size_wf _ _ _ _ Hwf1).   (* compiler-side x1 to source-side x2 *)
       rewrite Hsize. reflexivity. }
-    destruct (get_R_opt_concat _ _ _ _ _ Hget) as [[Hlt Hgx] | [Hge Hgy]].
+      eapply get_R_opt_concat in Hget; [ | exact Hcx | exact Hcy ].
+      destruct Hget as [[Hlt Hgx] | [Hge Hgy]].
     + (* from x: rule 1 *)
       pose proof (IHx (i :: rest) val Hgx) as Hfact.
       eapply (block_rule_fires 0 _ _ _ s
