@@ -1468,7 +1468,8 @@ match e with
     end = Datatypes.length (interp_pATLexpr' e1)
 | Transpose _ e1 =>
     lo_zero e1 /\
-    exists b, Forall (fun row => Datatypes.length row = b) (interp_pATLexpr' e1)
+    exists b s, consistent (interp_pATLexpr' e1)
+                  (Datatypes.length (interp_pATLexpr' e1), (b, s))
 | Truncr _ _ e1 => lo_zero e1
 | Truncl _ k e1 =>
     lo_zero e1 /\
@@ -1978,7 +1979,27 @@ Qed.
 Lemma get_R_opt_truncr {n} (k : Z) (t : dim_n (S n)) (idxs : list Z) (v : R) :
   get_R_opt (n := S n) (Common.Truncr k t) idxs = Some v ->
   get_R_opt t idxs = Some v.
-Admitted.
+Proof.
+  intros Hget.
+  destruct idxs as [| i rest]; [cbn in Hget; discriminate |].
+  unfold Common.Truncr, truncr in Hget.
+  apply get_R_opt_genr in Hget as [Hi Hrest].
+  (* Hi    : (0 <= i < Z.of_nat (Datatypes.length t - Z.to_nat k))%Z
+     Hrest : get_R_opt (t _[i]) rest = Some v                        *)
+  cbn [get_R_opt].
+  match goal with |- context [if ?c then _ else _] => destruct c eqn:Ci end.
+  2:{ exfalso.
+      assert (Hsub : (Datatypes.length t - Z.to_nat k <= Datatypes.length t)%nat) by lia.
+      apply Bool.andb_false_iff in Ci as [C | C].
+      - apply Z.leb_gt in C; lia.
+      - apply Z.ltb_ge in C.
+        destruct Hi as [Hi0 Hi1].
+  assert (Hcontra : (Z.of_nat (Datatypes.length t)
+                     < Z.of_nat (Datatypes.length t - Z.to_nat k))%Z)
+    by (eapply Z.le_lt_trans; [ exact C | exact Hi1 ]).
+  lia. }
+  exact Hrest.
+Qed.
 
 Lemma get_R_opt_truncl {n} (kz : Z) (t : dim_n (S n)) (i : Z) (rest : list Z) (v : R) :
   (0 <= kz)%Z ->
@@ -1999,7 +2020,6 @@ Lemma get_R_opt_padl {n} (k : Z) (t : dim_n (S n)) (i : Z) (rest : list Z) (v : 
   ((k <= i)%Z /\ get_R_opt t ((i - k)%Z :: rest) = Some v) \/
   ((i < k)%Z /\ v = 0%R).
 Admitted.
-Search consistent Forall.
 
 Lemma lower_pATLexpr'_works n
     (ctx : list (ctx_elt2 (var_of result) interp_type_tagged))
@@ -2346,22 +2366,22 @@ Proof.
       unfold inp_holds; simpl; reflexivity.
 - (* Transpose *)
   intros m idxs0' Hlz Hmap Hrev Hlen Hcompl.
-  simpl in Hlz. destruct Hlz as (Hlz & b & Hrows).
+  simpl in Hlz. destruct Hlz as (Hlz & b & s & Hcons).
   pose proof (IHHwf m idxs0' Hlz Hmap Hrev Hlen Hcompl) as IHe.
   unfold complete_at. intros idxs val Hget.
   cbn [interp_pATLexpr'] in Hget.
   pose proof (get_R_opt_length _ _ _ Hget) as Hd.
   destruct idxs as [| i [| j rest]]; [discriminate | discriminate |].
   simpl in Hd. injection Hd as Hd.
-  pose proof (IHe _ val (get_R_opt_transpose _ _ _ _ _ _ _ Hrows Hget)) as Hfact.
+  pose proof (IHe _ val (get_R_opt_transpose _ _ _ _ _ _ _ Hcons Hget)) as Hfact.
   destruct (block_subst_ok ctx m idxs0' (i :: j :: rest) (S (S n)) (VR val)
               Hmap Hrev ltac:(simpl; lia))
-    as (s & Hout & Hdim & Hx & Hext).
+    as (s' & Hout & Hdim & Hx & Hext).
   simpl in Hdim.
   inversion Hdim as [| ? ? ? ? Hi Hdim1]; subst.
   inversion Hdim1 as [| ? ? ? ? Hj Hrestd]; subst.
   cbn [lower_pATLexpr']. rewrite interp_LetIn. cbv beta.
-  eapply (block_rule_fires 1 _ _ _ s
+  eapply (block_rule_fires 1 _ _ _ s'
     {| normal_fact.rel := block_rel.local 1;
        normal_fact.args := VR val :: idxs0' ++ map VZ (i :: j :: rest) |}
     [ {| normal_fact.rel := block_rel.input (interp (lower_pATLexpr' e1 m true_rel));
