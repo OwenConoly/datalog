@@ -1984,8 +1984,6 @@ Proof.
   destruct idxs as [| i rest]; [cbn in Hget; discriminate |].
   unfold Common.Truncr, truncr in Hget.
   apply get_R_opt_genr in Hget as [Hi Hrest].
-  (* Hi    : (0 <= i < Z.of_nat (Datatypes.length t - Z.to_nat k))%Z
-     Hrest : get_R_opt (t _[i]) rest = Some v                        *)
   cbn [get_R_opt].
   match goal with |- context [if ?c then _ else _] => destruct c eqn:Ci end.
   2:{ exfalso.
@@ -2005,21 +2003,93 @@ Lemma get_R_opt_truncl {n} (kz : Z) (t : dim_n (S n)) (i : Z) (rest : list Z) (v
   (0 <= kz)%Z ->
   get_R_opt (n := S n) (Common.Truncl kz t) (i :: rest) = Some v ->
   get_R_opt t ((kz + i)%Z :: rest) = Some v.
-Admitted.
+Proof.
+intros Hk Hget.
+  unfold Common.Truncl, truncl in Hget.
+  apply get_R_opt_genr in Hget as [[Hi0 Hi1] Hrest].
+  rewrite Znat.Z2Nat.id in Hrest by exact Hk.    
+  rewrite (Z.add_comm i kz) in Hrest.      
+  cbn [get_R_opt].
+  match goal with |- context [if ?c then _ else _] => destruct c eqn:Ci end.
+  2:{ exfalso. apply Bool.andb_false_iff in Ci as [C | C].
+      - apply Z.leb_gt in C; lia.
+      - apply Z.ltb_ge in C.
+        assert (Hcon : (Z.of_nat (Datatypes.length t) <= kz + i)%Z) by exact C.
+        lia. }
+  exact Hrest.
+Qed.
 
 Lemma get_R_opt_padr {n} (k : Z) (t : dim_n (S n)) (i : Z) (rest : list Z) (v : R) :
   get_R_opt (n := S n) (Common.Padr k t) (i :: rest) = Some v ->
   let len := Z.of_nat (Datatypes.length t) in
   ((i < len)%Z /\ get_R_opt t (i :: rest) = Some v) \/
   ((len <= i)%Z /\ v = 0%R).
-Admitted.
+Proof.
+  intros Hget. cbn zeta.
+  unfold Common.Padr, pad_r in Hget.
+  apply get_R_opt_genr in Hget as [[Hi0 Hi1] Hrest].
+  destruct (Z.lt_ge_cases i (Z.of_nat (Datatypes.length t))) as [Hlt | Hge].
+  - (* in range *)
+    left. split; [ exact Hlt | ].
+    assert (Hb : (i <? Z.of_nat (Datatypes.length t))%Z = true)
+      by (apply Z.ltb_lt; exact Hlt).
+    assert (Hr : get_R_opt (|[ true ]| (t _[i])) rest = Some v)
+      by (rewrite <- Hb; exact Hrest).
+    rewrite true_iverson in Hr.
+    (* Hr : get_R_opt (t _[i]) rest = Some v, now in your form *)
+    cbn [get_R_opt].
+    match goal with |- context [if ?c then _ else _] => destruct c eqn:Ci end.
+    2:{ exfalso. apply Bool.andb_false_iff in Ci as [C | C];
+        [apply Z.leb_gt in C | apply Z.ltb_ge in C].
+        * lia.
+        * assert (C' : (Z.of_nat (Datatypes.length t) <= i)%Z) by exact C.
+        lia. }
+    exact Hr.
+  - (* out of range *)
+    right. split; [ lia | ].
+    assert (Hb : (i <? Z.of_nat (Datatypes.length t))%Z = false)
+      by (apply Z.ltb_ge; lia).
+    assert (Hr : get_R_opt (|[ false ]| (t _[i])) rest = Some v)
+      by (rewrite <- Hb; exact Hrest).
+    eapply get_R_opt_iverson_false. exact Hr.
+Qed.
 
 Lemma get_R_opt_padl {n} (k : Z) (t : dim_n (S n)) (i : Z) (rest : list Z) (v : R) :
   (0 <= k)%Z ->
   get_R_opt (n := S n) (Common.Padl k t) (i :: rest) = Some v ->
   ((k <= i)%Z /\ get_R_opt t ((i - k)%Z :: rest) = Some v) \/
   ((i < k)%Z /\ v = 0%R).
-Admitted.
+Proof.
+  intros Hk Hget. cbn zeta.
+  unfold Common.Padl, pad_l in Hget.
+  apply get_R_opt_genr in Hget as [[Hi0 Hi1] Hrest].
+  rewrite Znat.Z2Nat.id in Hrest by exact Hk.     (* collapse Z.of_nat (Z.to_nat k) -> k *)
+  (* Hrest : get_R_opt (|[ k <=? i ]| t _[ i - k ]) rest = Some v *)
+
+  destruct (Z.le_gt_cases k i) as [Hge | Hlt].
+
+  - (* k <= i *)
+    left. split; [ exact Hge | ].
+    assert (Hb : (k <=? i)%Z = true) by (apply Z.leb_le; exact Hge).
+    assert (Hr : get_R_opt (|[ true ]| (t _[ i - k ])) rest = Some v)
+      by (rewrite <- Hb; exact Hrest).
+    rewrite true_iverson in Hr.
+    cbn [get_R_opt].
+    match goal with |- context [if ?c then _ else _] => destruct c eqn:Ci end.
+    2:{ exfalso. apply Bool.andb_false_iff in Ci as [C | C].
+        - apply Z.leb_gt in C; lia.
+        - apply Z.ltb_ge in C.
+          assert (C' : (Z.of_nat (Datatypes.length t) <= i - k)%Z) by exact C.
+          lia. }
+    exact Hr.
+
+  - (* i < k *)
+    right. split; [ exact Hlt | ].
+    assert (Hb : (k <=? i)%Z = false) by (apply Z.leb_gt; exact Hlt).
+    assert (Hr : get_R_opt (|[ false ]| (t _[ i - k ])) rest = Some v)
+      by (rewrite <- Hb; exact Hrest).
+    eapply get_R_opt_iverson_false. exact Hr.
+Qed.
 
 Lemma lower_pATLexpr'_works n
     (ctx : list (ctx_elt2 (var_of result) interp_type_tagged))
