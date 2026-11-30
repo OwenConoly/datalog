@@ -5,7 +5,7 @@ From Stdlib Require Import micromega.Lia.
 From Stdlib Require Import Logic.FunctionalExtensionality.
 From Stdlib Require Import Program.Equality.
 
-From ATL Require Import ATL Div Common.
+From ATL Require Import ATL Div Common Reshape.
 
 From Datalog Require Import Datalog Tactics Blocks.
 
@@ -1458,7 +1458,8 @@ match e with
              | _ :: b :: _ => b
              | _ => 0
              end in
-    0 < b /\ Forall (fun row => Datatypes.length row = b) (interp_pATLexpr' e1)
+    0 < b /\
+    exists s, consistent (interp_pATLexpr' e1) (length (interp_pATLexpr' e1), (b, s))
 | Split n k e1 => lo_zero e1 /\
     eval_pZexpr'_total k = Some (interp_pZexpr' k) /\
     (0 < interp_pZexpr' k)%Z /\
@@ -1807,30 +1808,172 @@ intros Hwf.
     reflexivity.
 Qed.
 
-Lemma get_R_opt_flatten {n} (t : dim_n (S (S n))) (b : nat) k rest v :
+Lemma get_R_opt_flatten {n} (t : dim_n (S (S n))) (b : nat) s k rest v :
   0 < b ->
-  Forall (fun row => Datatypes.length row = b) t ->
+  consistent t (length t, (b, s)) ->
   get_R_opt (n := S n) (Common.flatten t) (k :: rest) = Some v ->
   get_R_opt t ((k / Z.of_nat b)%Z :: (k mod Z.of_nat b)%Z :: rest) = Some v.
-Admitted.
+Proof.
+  intros Hb Hc Hget.
+  assert (Hbz : (0 < Z.of_nat b)%Z) by lia.
+  (* length of the flattened tensor is b * length t *)
+  pose proof (consistent_length _ _ _ (consistent_flatten _ _ _ _ Hc)) as Hcf.
+  (* every row, in particular row 0 and row q, has length b *)
+  assert (Hrow : forall j, length (t _[j]) = b).
+  { intros j. eapply consistent_length. eapply consistent_get. exact Hc. }
+  (* unpack Hget: bounds on k, then the lookup in row k of flatten t *)
+  cbn [get_R_opt] in Hget.
+  match type of Hget with context [if ?c then _ else _] => destruct c eqn:Hkb end;
+    [| discriminate].
+  apply Bool.andb_true_iff in Hkb as [Hk0 Hk1].
+  apply Z.leb_le in Hk0. apply Z.ltb_lt in Hk1.
+  assert (Hk1' : (k < Z.of_nat b * Z.of_nat (length t))%Z).
+  { rewrite <- Znat.Nat2Z.inj_mul, <- Hcf. exact Hk1. }
+  (* k = b*q + r, with 0 <= r < b and 0 <= q < length t *)
+  pose proof (Z.div_mod k (Z.of_nat b) ltac:(lia)) as Hk.
+  pose proof (Z.mod_pos_bound k (Z.of_nat b) Hbz) as Hr.
+  pose proof (Z.div_pos k (Z.of_nat b) Hk0 Hbz) as Hq0.
+  set (q := (k / Z.of_nat b)%Z) in *.
+  set (r := (k mod Z.of_nat b)%Z) in *.
+  assert (Hq1 : (q < Z.of_nat (length t))%Z) by nia.
+  (* the key fact: entry k of flatten t is entry (q, r) of t *)
+  assert (Hfl : Common.flatten t _[k] = t _[q; r]).
+  { replace (Common.flatten t)
+      with (Common.flatten_trunc (length t * length (t _[0])) t)
+      by (unfold Common.flatten, Common.flatten_trunc;
+          rewrite Znat.Nat2Z.inj_mul; reflexivity).
+    rewrite Hk. replace (Z.of_nat b * q + r)%Z with (q * Z.of_nat b + r)%Z by lia.
+    rewrite (Reshape.get_flatten_trunc (length t) _ q r b t s Hc); try lia.
+    2:{ (* side goal: 0 < length t * length (t _[0]) *)
+        apply Nat.mul_pos_pos; [lia | rewrite Hrow; exact Hb]. }
+    (* main goal: the iverson guard is true *)
+    match goal with |- context [(|[ ?c ]| _)] => destruct c eqn:G end.
+    - apply true_iverson.
+    - exfalso. apply Z.ltb_ge in G.
+      pose proof (Hrow 0%Z) as H0. rewrite Znat.Nat2Z.inj_mul in G. nia. } 
+  match type of Hget with context [get_R_opt ?a _] =>
+    assert (Ea : a = t _[q; r]) by exact Hfl end.
+  rewrite Ea in Hget.
+  (* now walk the goal: bounds on q, bounds on r, then the same lookup *)
+  cbn [get_R_opt].
+  match goal with |- context [if ?c then _ else _] => destruct c eqn:Cq end.
+  2:{ exfalso. apply Bool.andb_false_iff in Cq as [C | C];
+      [apply Z.leb_gt in C | apply Z.ltb_ge in C].
+      * lia.
+      * exact (Z.lt_irrefl _ (Z.lt_le_trans _ _ _ Hq1 C)). }
+  match goal with |- context [if ?c then _ else _] => destruct c eqn:Cr end.
+  2:{ exfalso. rewrite Hrow in Cr. apply Bool.andb_false_iff in Cr as [C | C];
+      [apply Z.leb_gt in C | apply Z.ltb_ge in C]; lia. }
+  exact Hget.
+Qed.
 
-
-Locate split.
-Print interp_pATLexpr'.
 Lemma get_R_opt_split {n} (kz : Z) (t : dim_n (S n)) (i j : Z) (rest : list Z) (v : R) :
   (0 < kz)%Z ->
   get_R_opt (n := S (S n)) (Tile t kz) (i :: j :: rest) = Some v ->
   let len := Z.of_nat (Datatypes.length t) in
   ((i * kz + j < len)%Z /\ get_R_opt t ((i * kz + j)%Z :: rest) = Some v) \/
   ((len <= i * kz + j)%Z /\ v = 0%R /\ i = (len / kz)%Z /\ (len mod kz <= j)%Z).
-Admitted.
+Proof.
+  intros Hk Hget. cbv zeta.
+  unfold Tile, tile in Hget.
+  cbn [get_R_opt] in Hget.
+  (* bound on i *)
+  match type of Hget with context [if ?c then _ else _] => destruct c eqn:Ci end;
+    [| discriminate].
+  apply Bool.andb_true_iff in Ci as [Ci0 Ci1].
+  apply Z.leb_le in Ci0. apply Z.ltb_lt in Ci1.
+  rewrite gen_length in Ci1.
+  unfold div_ceil in Ci1.
+  rewrite get_gen_some in Hget; [| | lia].
+  2:{ unfold div_ceil. lia. }
+  cbv beta in Hget.
+  (* bound on j *)
+  match type of Hget with context [if ?c then _ else _] => destruct c eqn:Cj end;
+    [| discriminate].
+  apply Bool.andb_true_iff in Cj as [Cj0 Cj1].
+  apply Z.leb_le in Cj0. apply Z.ltb_lt in Cj1.
+  rewrite gen_length in Cj1.
+  rewrite get_gen_some in Hget; [| lia | lia].
+  (* now Hget : get_R_opt (|[ i*kz+j <? len ]| t _[i*kz+j]) rest = Some v *)
+  match type of Hget with context [(|[ ?c ]| _)] => destruct c eqn:G end.
+  - (* in range: an entry of t *)
+    left. apply Z.ltb_lt in G.      
+    rewrite (Znat.Z2Nat.id kz) in G, Hget by lia.
+    split; [exact G |].
+    rewrite true_iverson in Hget.
+    cbn [get_R_opt].
+    match goal with |- context [if ?c then _ else _] => destruct c eqn:C end.
+    + exact Hget.
+    + exfalso. apply Bool.andb_false_iff in C as [C | C].
+      * apply Z.leb_gt in C. nia.
+      * apply Z.ltb_ge in C. exact (Z.lt_irrefl _ (Z.lt_le_trans _ _ _ G C)).
+  - (* past the end: the zero padding *)
+    right. apply Z.ltb_ge in G.
+    pose proof (Z.mul_div_le (Z.of_nat (Datatypes.length t) + kz - 1) kz Hk) as Hdiv.
+    assert (Hlt : (i * kz < Z.of_nat (Datatypes.length t))%Z).
+      { rewrite !(Znat.Z2Nat.id kz) in Ci1, Cj1, G, Hget by lia.
+    rewrite Znat.Z2Nat.id in Ci1 by (apply Z.div_pos; lia).
+    set (D := ((Z.of_nat (Datatypes.length t) + kz - 1) / kz)%Z) in *.
+    assert (Hi1 : (kz * (i + 1) <= kz * D)%Z)
+      by (apply Z.mul_le_mono_nonneg_l; lia).
+    lia. }
+    assert (Hi : i = (Z.of_nat (Datatypes.length t) / kz)%Z).
+    { apply Z.div_unique with (Z.of_nat (Datatypes.length t) - kz * i)%Z;
+        [left; nia | ring]. }
+    repeat split.
+    + rewrite (Znat.Z2Nat.id kz) in G by lia. exact G.
+    + eapply get_R_opt_iverson_false. exact Hget.
+    + exact Hi.
+    + rewrite Z.mod_eq by lia. rewrite <- Hi. nia.
+Qed.
 
-Lemma get_R_opt_transpose {n} (t : dim_n (S (S n))) (b : nat)
-    (i j : Z) (rest : list Z) (v : R) :
-  Forall (fun row => Datatypes.length row = b) t ->
+Lemma get_R_opt_transpose {n} (t : dim_n (S (S n))) (b : nat) s i j rest v :
+  consistent t (length t, (b, s)) -> 
   get_R_opt (n := S (S n)) (transpose t) (i :: j :: rest) = Some v ->
   get_R_opt t (j :: i :: rest) = Some v.
-Admitted.
+Proof.
+  intros Hc Hget.
+  pose proof (consistent_transpose _ _ _ _ Hc) as Hct.
+  pose proof (consistent_length _ _ _ Hct) as Htlen.
+  assert (Hrowlen : length (transpose t _[i]) = length t) by (eapply get_length; exact Hct).
+  assert (Hcollen : length (t _[j]) = b)                  by (eapply get_length; exact Hc).
+
+  cbn [get_R_opt] in Hget.
+
+  (* first guard: 0 <= i < length (transpose t) = b *)
+  match type of Hget with context [if ?c then _ else _] => destruct c eqn:Ci end;
+    [| discriminate].
+  apply Bool.andb_true_iff in Ci as [Hi0 Hi1].
+  apply Z.leb_le in Hi0. apply Z.ltb_lt in Hi1.
+  assert (Hib : (i < Z.of_nat b)%Z) by (rewrite <- Htlen; exact Hi1).
+
+  (* second guard: 0 <= j < length (transpose t _[i]) = length t *)
+  match type of Hget with context [if ?c then _ else _] => destruct c eqn:Cj end;
+    [| discriminate].
+  apply Bool.andb_true_iff in Cj as [Hj0 Hj1].
+  apply Z.leb_le in Hj0. apply Z.ltb_lt in Hj1.
+  assert (Hjn : (j < Z.of_nat (Datatypes.length t))%Z) by (rewrite <- Hrowlen; exact Hj1).
+  assert (Hget' : get_R_opt (t _[j; i]) rest = Some v).
+  - match type of Hget with context [get_R_opt ?a _] =>
+    assert (Ea : a = t _[j; i])
+      by exact (transpose_get_get t i j _ b s Hc Hi0 Hib Hj0 Hjn) end.
+    rewrite Ea in Hget.
+    exact Hget.
+  -   cbn [get_R_opt].
+  match goal with |- context [if ?c then _ else _] => destruct c eqn:Cj' end.
+  2:{ exfalso. apply Bool.andb_false_iff in Cj' as [C | C].
+      - apply Z.leb_gt in C; lia.
+      - apply Z.ltb_ge in C.
+        assert (HL : (Z.of_nat (Datatypes.length t) <= j)%Z) by exact C.
+        lia. }
+  match goal with |- context [if ?c then _ else _] => destruct c eqn:Ci' end.
+  2:{ exfalso. apply Bool.andb_false_iff in Ci' as [C | C].
+      - apply Z.leb_gt in C; lia.
+      - apply Z.ltb_ge in C.
+        assert (HL : (Z.of_nat b <= i)%Z) by (rewrite <- Hcollen; exact C).
+        lia. }
+  exact Hget'.
+Qed.
 
 Lemma get_R_opt_truncr {n} (k : Z) (t : dim_n (S n)) (idxs : list Z) (v : R) :
   get_R_opt (n := S n) (Common.Truncr k t) idxs = Some v ->
@@ -1856,7 +1999,7 @@ Lemma get_R_opt_padl {n} (k : Z) (t : dim_n (S n)) (i : Z) (rest : list Z) (v : 
   ((k <= i)%Z /\ get_R_opt t ((i - k)%Z :: rest) = Some v) \/
   ((i < k)%Z /\ v = 0%R).
 Admitted.
-
+Search consistent Forall.
 
 Lemma lower_pATLexpr'_works n
     (ctx : list (ctx_elt2 (var_of result) interp_type_tagged))
@@ -2060,8 +2203,8 @@ Proof.
       * constructor; [| constructor; [| constructor]];
           unfold inp_holds; simpl; [exact Hfact | reflexivity]. 
   - (* Flatten *)
-    intros m idxs0' Hlz Hmap Hrev Hlen Hcompl.
-    simpl in Hlz. destruct Hlz as (Hlz & Hb & Hrows).
+    intros m idxs0' Hlz Hmap Hrev Hlen Hcompl.        
+    simpl in Hlz. destruct Hlz as (Hlz & Hb & sh & Hrows).
     pose proof (IHHwf m idxs0' Hlz Hmap Hrev Hlen Hcompl) as IHe.
     set (b := match get_block_size (itervarZ 0%Z) dummy_tensor expr2 with
               | _ :: b :: _ => b | _ => 0 end) in *.
@@ -2073,8 +2216,8 @@ Proof.
     cbn [interp_pATLexpr'] in Hget.
     pose proof (get_R_opt_length _ _ _ Hget) as Hd.
     destruct idxs as [| k rest]; [discriminate |].
-    simpl in Hd. injection Hd as Hd.
-    pose proof (get_R_opt_flatten _ _ _ _ _ Hb Hrows Hget) as Hget'.
+    simpl in Hd. injection Hd as Hd.    
+    pose proof (get_R_opt_flatten _ _ _ _ _ _ Hb Hrows Hget) as Hget'.
     pose proof (IHe _ val Hget') as Hfact.
     destruct (block_subst_ok ctx m idxs0' (k :: rest) (S n) (VR val) Hmap Hrev
                 ltac:(simpl; lia))
@@ -2210,7 +2353,7 @@ Proof.
   pose proof (get_R_opt_length _ _ _ Hget) as Hd.
   destruct idxs as [| i [| j rest]]; [discriminate | discriminate |].
   simpl in Hd. injection Hd as Hd.
-  pose proof (IHe _ val (get_R_opt_transpose _ _ _ _ _ _ Hrows Hget)) as Hfact.
+  pose proof (IHe _ val (get_R_opt_transpose _ _ _ _ _ _ _ Hrows Hget)) as Hfact.
   destruct (block_subst_ok ctx m idxs0' (i :: j :: rest) (S (S n)) (VR val)
               Hmap Hrev ltac:(simpl; lia))
     as (s & Hout & Hdim & Hx & Hext).
