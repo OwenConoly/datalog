@@ -2732,4 +2732,22 @@ intros m idxs0' Hlz Hmap Hrev Hlen Hcompl.
 
 
 Admitted.
+
+Theorem lower_pATLexpr'_works_efficient n (e : pATLexpr' (var_of result) n)
+  (e' : pATLexpr' interp_type_tagged n) :
+  lo_zero e' ->
+  wf_pATL_expr' [] n e e' ->
+  complete_at (blocks_prog.interp (lower_pATLexpr' e 0 true_rel)) [] (interp_pATLexpr' e').
+Proof.
+intros Hlz Hwf. apply lower_pATLexpr'_works with (ctx := []).
+- apply Hlz.
+- apply Hwf.
+- simpl. constructor.
+- simpl. reflexivity.
+- simpl. intros k result depth Hdim Hf. exfalso. apply Hf.
+- intros k P depth tv Hctx. simpl in Hctx. exfalso. apply Hctx.
+Qed.
+
+
+
 End __.
