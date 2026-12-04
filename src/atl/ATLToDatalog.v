@@ -2748,6 +2748,15 @@ intros Hlz Hwf. apply lower_pATLexpr'_works with (ctx := []).
 - intros k P depth tv Hctx. simpl in Hctx. exfalso. apply Hctx.
 Qed.
 
+(* see TensorAdd.v *)
+(* see Reify.v - prove string spec *)
+Definition add A B C D (m1 m2 : (list (list (list (list R))))) :=
+    GEN [ i < A ]
+      GEN [ j < C ]
+      GEN [ k < B ]
+      GEN [ l < D ]
+      (m1 _[i;j;k;l] + m2 _[i;j;k;l])%R.
+
 
 
 End __.
