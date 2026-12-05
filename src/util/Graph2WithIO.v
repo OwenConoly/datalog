@@ -58,7 +58,7 @@ Section __.
   Definition suffices loc (hyps : list (source * claim)) P :=
     forall ojs,
       (forall n', safe n' (ojs n')) ->
-      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
+      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) ->
       npred_transf loc (inputs_of_outputs ojs (node_destn loc)) P.
 
   Context (combines : node -> list (source * claim) -> claim -> Prop).
@@ -167,7 +167,7 @@ Section __.
     let (s, P) := sc in
     match s with
     | input_source => interp_claim input_source P inputs
-    | node_source loc => False
+    | node_source loc => interp_claim (node_source loc) P []
     end.
 
   Definition graph_sat inputs :=
