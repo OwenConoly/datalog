@@ -2,6 +2,8 @@ From coqutil Require Import Semantics.OmniSmallstepCombinators.
 From coqutil Require Import Eqb Tactics Tactics.fwd.
 From Stdlib Require Import List Permutation Relations.
 From Datalog Require Import Smallstep FinTypeclass Function List Relations Eqb Tactics IOGraph.
+From Datalog Require Import Pftree.
+
 Import ListNotations.
 
 Section __.
@@ -48,17 +50,18 @@ Section __.
 
   Context (npred_transf_complete :
             forall n t st P,
-            star (node_step n) (init n) t st ->
-            safe_inputs (node_destn n) (flat_map inputs_of t) ->
-            interp_claim (node_source n) P (flat_map outputs_of t) ->
-            npred_transf n (flat_map inputs_of t) P).
+              star (node_step n) (init n) t st ->
+              safe_inputs (node_destn n) (flat_map inputs_of t) ->
+              interp_claim (node_source n) P (flat_map outputs_of t) ->
+              npred_transf n (flat_map inputs_of t) P).
 
-  Definition suffices loc (Pjs : source -> claim) P :=
+  Definition suffices loc (hyps : list (source * claim)) P :=
     forall ojs,
-      (forall n', interp_claim n' (Pjs n') (ojs n') /\ safe n' (ojs n')) ->
+      (forall n', safe n' (ojs n')) ->
+      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
       npred_transf loc (inputs_of_outputs ojs (node_destn loc)) P.
 
-  Context (combines : node -> (source -> claim) -> claim -> Prop).
+  Context (combines : node -> list (source * claim) -> claim -> Prop).
   Context (combines_sound : forall loc Pjs P, combines loc Pjs P -> suffices loc Pjs P).
 
   Definition decomposes ojs d (Q : list message -> Prop) :=
@@ -72,9 +75,9 @@ Section __.
             forall n ojs P,
               (forall n', safe n' (ojs n')) ->
               npred_transf n (inputs_of_outputs ojs (node_destn n)) P ->
-              exists Pjs,
-                (forall n', interp_claim n' (Pjs n') (ojs n')) /\
-                  combines n Pjs P).
+              exists hyps,
+                (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
+                  combines n hyps P).
 
   Context (npred_transf_mono_inc :
             forall n inps inps' P,
@@ -94,9 +97,9 @@ Section __.
       gns_queue := inps ++ gns.(gns_queue) |}.
 
   Variant graph_label :=
-    | receive (_ : node) (_ : message)
-    | run (_ : node) (_ : label)
-    | emit (_ : message).
+  | receive (_ : node) (_ : message)
+  | run (_ : node) (_ : label)
+  | emit (_ : message).
 
   Record graph_state :=
     { graph_nodes : node -> graph_node_state;
@@ -125,19 +128,19 @@ Section __.
                     gns_queue := ms1 ++ ms2 |} (I_event m) ns'.
 
   Variant graph_step : graph_state -> IO_event graph_label message -> graph_state -> Prop :=
-    | gstep_input gs m :
-      graph_step gs (I_event m) (forward_to (forward input_source) [m] gs)
-    | gstep_run n gs ns' lbl outs :
-      gns_run n (gs.(graph_nodes) n) (O_event lbl outs) ns' ->
-      graph_step gs (O_event (run n lbl) []) (forward_to (forward (node_source n)) outs (put_node gs n ns'))
-    | gstep_receive gs n m ns' :
-      gns_receive n (gs.(graph_nodes) n) m ns' ->
-      graph_step gs (O_event (receive n m) []) (put_node gs n ns')
-    | gstep_output gs q1 m q2 :
-      gs.(graph_output_queue) = q1 ++ m :: q2 ->
-      graph_step gs (O_event (emit m) [m])
-                 {| graph_nodes := gs.(graph_nodes);
-                   graph_output_queue := q1 ++ q2 |}.
+  | gstep_input gs m :
+    graph_step gs (I_event m) (forward_to (forward input_source) [m] gs)
+  | gstep_run n gs ns' lbl outs :
+    gns_run n (gs.(graph_nodes) n) (O_event lbl outs) ns' ->
+    graph_step gs (O_event (run n lbl) []) (forward_to (forward (node_source n)) outs (put_node gs n ns'))
+  | gstep_receive gs n m ns' :
+    gns_receive n (gs.(graph_nodes) n) m ns' ->
+    graph_step gs (O_event (receive n m) []) (put_node gs n ns')
+  | gstep_output gs q1 m q2 :
+    gs.(graph_output_queue) = q1 ++ m :: q2 ->
+    graph_step gs (O_event (emit m) [m])
+               {| graph_nodes := gs.(graph_nodes);
+                 graph_output_queue := q1 ++ q2 |}.
 
   Definition outputs_at (gs : graph_state) (t : list (IO_event graph_label message)) (n : source) :=
     match n with
@@ -157,17 +160,18 @@ Section __.
     | node_destn n => (gs.(graph_nodes) n).(gns_queue)
     end.
 
-  Inductive graph_sat (inputs : list message) : source -> claim -> Prop :=
-  | step_sat loc P Pjs :
-    (forall n', graph_sat _ n' (Pjs n')) ->
-    combines loc Pjs P ->
-    graph_sat _ (node_source loc) P
-  | init_sat loc P :
-    interp_claim (node_source loc) P [] ->
-    graph_sat _ (node_source loc) P
-  | input_sat P :
-    interp_claim input_source P inputs ->
-    graph_sat _ input_source P.
+  Definition combines_at_src (sc : source * claim) (hyps : list (source * claim)) :=
+    exists n c, sc = (node_source n, c) /\ combines n hyps c.
+
+  Definition input_claims inputs (sc : source * claim) : Prop :=
+    let (s, P) := sc in
+    match s with
+    | input_source => interp_claim input_source P inputs
+    | node_source loc => False
+    end.
+
+  Definition graph_sat inputs :=
+    pftree combines_at_src (input_claims inputs).
 
   Definition init_gns n : graph_node_state :=
     {| gns_node_state := init n;
@@ -386,7 +390,7 @@ Section __.
   Lemma node_steps_of_graph_steps gs t gs' n :
     star graph_step gs t gs' ->
     exists tn, star (node_step n) (gs.(graph_nodes) n).(gns_node_state) tn (gs'.(graph_nodes) n).(gns_node_state) /\
-               (gs'.(graph_nodes) n).(gns_trace) = tn ++ (gs.(graph_nodes) n).(gns_trace).
+                 (gs'.(graph_nodes) n).(gns_trace) = tn ++ (gs.(graph_nodes) n).(gns_trace).
   Proof.
     induction 1.
     - exists []. split; [ apply star_refl | reflexivity ].
