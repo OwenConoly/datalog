@@ -256,6 +256,13 @@ Module claim.
         + exact Hcons.
     Qed.
 
+    Lemma interp_nil name P : ~ interp name P [].
+    Proof.
+      intros H. destruct P as [nf | mf].
+      - destruct H.
+      - apply interp_meta in H. destruct H as (num & Hin & _). destruct Hin.
+    Qed.
+
     Lemma interp_mono R_senders name P ms ms' :
       interp name P ms ->
       submultiset ms ms' ->

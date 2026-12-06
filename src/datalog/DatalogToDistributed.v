@@ -75,41 +75,30 @@ Section __.
     destruct (is_input (fact.rel c)) eqn:E.
     { eapply knows_fact_senders_ext; [eassumption|].
       symmetry. apply is_input_graph_senders. assumption. }
+    Print safe_output.
     admit.
   Admitted.
 
-  Definition guaranteed_by_claims (cs : source -> list claim) (f : fact) :=
-    match f with
-    | fact.normal nf =>
-        exists src, In (fact.normal nf) (cs src)
-    | fact.meta mf =>
-        exists mf_sets,
-        Forall2 (fun src set => In (fact.meta (meta_fact.mk mf.(meta_fact.pattern) set)) (cs src))
-          (graph_senders mf.(meta_fact.pattern).(fact_pattern.rel)) mf_sets /\
-          (forall nf,
-              meta_fact.matches mf nf <-> Exists (fun set => meta_fact.matches (meta_fact.mk mf.(meta_fact.pattern) set) nf) mf_sets)
-    end.
-
-  Lemma suffices_charac n Pjs P cs :
-    suffices (forward graph_prog) claim.interp_conj
-      (fun n' => can_claim_conj graph_senders (graph_prog n')) (safe_output graph_senders) n Pjs P ->
-    Forall (fun c =>
-              exists hyps,
-                program.interp_step (graph_prog n) c hyps /\
-                  Forall (guaranteed_by_claims cs) hyps)
-      P.
+  Lemma input_claims_claim_holds_at_source inputs src c :
+    input_claims claim.interp inputs (src, c) ->
+    safe_output graph_senders input_source inputs ->
+    claim_holds_at_source inputs c src.
   Proof.
-    intros H. cbv [suffices] in H. apply Forall_forall. intros c Hc.
-    especialize H. 1: admit. cbv [can_claim_conj] in H. rewrite Forall_forall in H.
-    specialize (H _ Hc). cbv [can_claim] in H. fwd. eexists. split; [eassumption|].
+    intros H Hsafe. destruct src as [n | ]; cbn [input_claims claim_holds_at_source] in *.
+    - exfalso. eapply claim.interp_nil. exact H.
+    - apply interp_input_source_knows_fact; assumption.
+  Qed.
 
-
-  Lemma layout_sound inputs Ps src :
-    distributed_sat inputs src Ps ->
-    Forall (fun P => claim_holds_at_source inputs P src) Ps.
+  Lemma layout_sound inputs src c :
+    distributed_sat inputs (src, c) ->
+    claim_holds_at_source inputs c src.
   Proof.
+    remember (src, c) as src_c.
+    replace src with (fst src_c) by (subst; reflexivity).
+    replace c with (snd src_c) by (subst; reflexivity).
+    clear src c Heqsrc_c.
     induction 1.
-    - fold distributed_sat in H. simpl. cbv [suffices] in H1. Print claim_holds_at_node.
+    - destruct x as [src c]. simpl. fail. cbv [claim_holds_at_source]. cbv [input_claims] in H. fold distributed_sat in H. simpl. cbv [suffices] in H1. Print claim_holds_at_node.
       eassert (Hojs: exists (ojs : source -> list message), _).
       { eapply Fin.choice.
         intros n. specialize (H0 n). Print claim_holds_at_node. Search Forall Forall2 concat.
