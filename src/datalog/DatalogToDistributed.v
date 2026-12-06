@@ -94,6 +94,36 @@ Section __.
     - apply interp_input_source_knows_fact; assumption.
   Qed.
 
+  Lemma claim_holds_at_node_pftree inputs f n :
+    claim_holds_at_node inputs (fact.normal f) n ->
+    program.interp p (knows_fact graph_senders inputs) (fact.normal f).
+  Proof.
+    intros H. cbv [claim_holds_at_node] in H. fwd. eapply pftree.step.
+    { constructor. apply Exists_exists. invert Hp0. fwd. eexists. split; [|eassumption].
+      apply Hlayout_normal. eauto. }
+    assumption.
+  Qed.
+
+  Lemma claim_holds_at_source_pftree inputs f s :
+    claim_holds_at_source inputs (fact.normal f) s ->
+    program.interp p (knows_fact graph_senders inputs) (fact.normal f).
+  Proof.
+    cbv [claim_holds_at_source]. intros H. destruct s.
+    - eapply claim_holds_at_node_pftree. eassumption.
+    - apply pftree.leaf. assumption.
+  Qed.
+
+  Lemma guaranteed_by_claims_sound hyps inputs f :
+    Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
+    guaranteed_by_claims graph_prog is_input hyps f ->
+    pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
+  Proof.
+    intros Hhyps Hf. cbv [guaranteed_by_claims] in Hf. destruct f.
+    { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
+      eapply claim_holds_at_source_pftree. eassumption. }
+    fwd.
+  Admitted.
+
   Lemma combines_at_src_sound inputs c src hyps :
     combines_at_src (combines graph_prog is_input) (src, c) hyps ->
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
@@ -101,11 +131,8 @@ Section __.
   Proof.
     intros H Hhyps. cbv [combines_at_src] in H. fwd. simpl.
     cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
-    eapply Forall_impl; [eassumption|]. intros f Hf. Search guaranteed_by_claims.
-    cbv [guaranteed_by_claims] in Hf.
-    Print combines.
-    Print can_claim.
-    Search combines. Search can_claim.
+    eapply Forall_impl; [eassumption|]. intros f Hf. eapply guaranteed_by_claims_sound; eassumption.
+  Qed.
 
   Lemma layout_sound inputs src c :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
@@ -119,23 +146,8 @@ Section __.
     clear src c Heqsrc_c.
     induction 1.
     - destruct x as [src c]. simpl. apply input_claims_claim_holds_at_source; assumption.
-    - destruct x as [src c]. simpl. cbv [claim_holds_at_source].
-
-
-      fail. cbv [claim_holds_at_source]. cbv [input_claims] in H. fold distributed_sat in H. simpl. cbv [suffices] in H1. Print claim_holds_at_node.
-      eassert (Hojs: exists (ojs : source -> list message), _).
-      { eapply Fin.choice.
-        intros n. specialize (H0 n). Print claim_holds_at_node. Search Forall Forall2 concat.
-      cbv [suffices] in H1. eapply Forall_impl. 1: apply H1.
-
-      admit.
-    - cbv [claim.interp_conj] in H. eapply Forall_impl; [eassumption|]. simpl.
-      intros c Hc. cbv [claim.interp] in Hc. destruct c; fwd; simpl in *; contradiction.
-    - cbv [claim.interp_conj] in H. eapply Forall_impl; [eassumption|]. simpl.
-      intros c Hc.
-      cbv [claim.interp] in Hc. cbv [knows_fact]. cbv [knows_meta_fact]. cbv [expects_num_facts].
-      Print R_senders. Print sends.graph_senders. Search claim.interp.
-  Abort.
+    - destruct x as [src c]. simpl. eapply combines_at_src_sound; eassumption.
+  Qed.
 
   Lemma layout_sound_out inputs f :
     distributed_output_sat inputs (fun outs => knows_fact graph_senders outs f) ->
