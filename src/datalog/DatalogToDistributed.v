@@ -176,7 +176,10 @@ Section __.
     constructor. apply Exists_exists. eexists. split; [eassumption|]. cbv [meta_rule.interp].
     cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. split; [assumption|].
     clear Hrp0 Hrp1p0 Hrp1p1. intros nf Hnf. cbv [meta_fact.consistent_with] in Hfp1.
-    rewrite Hfp1 by assumption. clear Hfp1.
+    rewrite Hfp1 by assumption. clear Hfp1. rewrite derived_somewhere. split; intros Hnf'; fwd.
+    - destruct s.
+      2: { admit. }
+      apply Hfp0' in Hnf'p0.
   Admitted.
 
   Lemma combines_at_src_sound inputs c src hyps :
