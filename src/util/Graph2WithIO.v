@@ -62,16 +62,17 @@ Section __.
       npred_transf loc (inputs_of_outputs ojs (node_destn loc)) P.
 
   Context (combines : node -> list (source * claim) -> claim -> Prop).
-  Context (combines_sound : forall loc Pjs P, combines loc Pjs P -> suffices loc Pjs P).
+  Context (combines_sound : forall loc hyps P, combines loc hyps P -> suffices loc hyps P).
 
   Definition decomposes ojs d (Q : list message -> Prop) :=
-    exists (Pjs : source -> claim),
-      (forall n', interp_claim n' (Pjs n') (ojs n')) /\
+    exists hyps,
+      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
         forall ojs',
-          (forall n', interp_claim n' (Pjs n') (ojs' n') /\ safe n' (ojs' n')) ->
+          (forall n', safe n' (ojs' n')) ->
+          (forall c s, In (s, c) hyps -> interp_claim s c (ojs' s)) ->
           Q (inputs_of_outputs ojs' d).
 
-  Context (preconditions_decompose :
+  Context (combines_complete :
             forall n ojs P,
               (forall n', safe n' (ojs n')) ->
               npred_transf n (inputs_of_outputs ojs (node_destn n)) P ->
@@ -614,7 +615,7 @@ Section __.
     - left. reflexivity.
     - cbv [gns_run] in H. fwd. rewrite outputs_at_forward_to, outputs_at_put_node in *.
       destr (eqb (node_source dst) (node_source n)); [ invert E | left; reflexivity ].
-      right. apply preconditions_decompose.
+      right. apply combines_complete.
       + intros. apply graph_is_safe; assumption.
       + eapply npred_transf_mono_inc.
         * apply npred_transf_complete with (st := st').
@@ -661,10 +662,11 @@ Section __.
 
   (*TODO this is basically suffices with npred_transf := fun P x => P x or sth*)
   Definition output_sat inputs P :=
-    exists Pjs,
-      (forall n, graph_sat inputs n (Pjs n)) /\
+    exists hyps,
+      (forall c s, In (s, c) hyps -> graph_sat inputs (s, c)) /\
         forall ojs,
-          (forall n, interp_claim n (Pjs n) (ojs n) /\ safe n (ojs n)) ->
+          (forall n, safe n (ojs n)) ->
+          (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) ->
           P (inputs_of_outputs ojs output_destn).
 
   (*TODO this is basically preconditions_decompose with npred_transf := fun P x => P x or sth *)
@@ -683,10 +685,10 @@ Section __.
       (fun '(_, t') => exists outs', P outs' /\ Permutation outs' (flat_map outputs_of t'))
       (gs, t).
   Proof.
-    intros Hreach Hsafe (Pjs & HPjs & Hsuff).
+    intros Hreach Hsafe (hyps & Hhyps & Hsuff).
     eapply eventually_trans.
-    { apply eventually_will_step_annotate. apply eventually_all_claims with (Pjs := Pjs); [ assumption .. | ].
-      intros n. apply graph_sat_sound; auto. }
+    { apply eventually_will_step_annotate. apply eventually_all_claims; [ assumption .. | ].
+      intros c s Hin. apply graph_sat_sound; [ assumption | assumption | apply Hhyps; exact Hin ]. }
     intros [gs1 t1] ((tr1 & Hstar1 & -> & Hsafe1) & Hclaims).
     specialize (Hsafe1 Hsafe). eapply star_app in Hstar1; [ | exact Hreach ].
     eapply eventually_weaken.
@@ -700,11 +702,10 @@ Section __.
     { eapply submultiset_perm_r; [ symmetry; apply (messages_conserved _ _ output_destn Hstar2) | ].
       apply submultiset_app_r. }
     exists (inputs_of_outputs ojs output_destn). split; [ | exact Hperm ].
-    apply Hsuff. intros n.
-    assert (Hsafe_n : safe n (ojs n)).
-    { eapply safe_mono; [ apply graph_is_safe; eassumption | apply Hojs ]. }
-    split; [ | exact Hsafe_n ].
-    eapply interp_claim_mono; [ apply Hclaims | apply Hojs | exact Hsafe_n ].
+    assert (Hsafe_ojs : forall n, safe n (ojs n)).
+    { intros n. eapply safe_mono; [ apply graph_is_safe; eassumption | apply Hojs ]. }
+    apply Hsuff; [ exact Hsafe_ojs | ].
+    intros c s Hin. eapply interp_claim_mono; [ apply Hclaims; exact Hin | apply Hojs | apply Hsafe_ojs ].
   Qed.
 
   Lemma output_sat_complete t gs P :
@@ -721,12 +722,12 @@ Section __.
     - cbv [inputs_of_outputs]. rewrite flat_map_all_nil by (intros; reflexivity). apply submultiset_nil_l.
     - eapply submultiset_perm_r; [ symmetry; apply (messages_conserved _ _ output_destn Hreach) | ].
       apply submultiset_app_r.
-    - destruct (Hdec ojs) as (Pjs & HPjs & Hsuff).
+    - destruct (Hdec ojs) as (hyps & Hhyps & Hsuff).
       { intros n. eapply safe_mono; [ apply graph_is_safe; eassumption | apply Hojs ]. }
       { eapply Hperm; [ exact HP | symmetry; exact Hojs_perm ]. }
-      exists Pjs. split; [ | exact Hsuff ].
-      intros n. apply graph_sat_complete with (gs := gs); try assumption.
-      eapply interp_claim_mono; [ apply HPjs | apply Hojs | ].
+      exists hyps. split; [ | exact Hsuff ].
+      intros c s Hin. apply graph_sat_complete with (gs := gs); try assumption.
+      eapply interp_claim_mono; [ apply Hhyps; exact Hin | apply Hojs | ].
       apply graph_is_safe; assumption.
   Qed.
 
