@@ -543,57 +543,61 @@ Section __.
     eapply submultiset_trans; [ eassumption | eapply outputs_at_mono; eassumption ].
   Qed.
 
-  Lemma eventually_all_claims gs t Pjs :
+  Lemma eventually_all_claims gs t hyps :
     star graph_step init_graph_state t gs ->
     safe input_source (flat_map inputs_of t) ->
-    (forall n,
+    (forall c s,
+        In (s, c) hyps ->
         eventually (will_step graph_step (safe input_source))
-          (fun '(gs', t') => interp_claim n (Pjs n) (outputs_at gs' t' n)) (gs, t)) ->
+          (fun '(gs', t') => interp_claim s c (outputs_at gs' t' s)) (gs, t)) ->
     eventually (will_step graph_step (safe input_source))
-      (fun '(gs', t') => forall n, interp_claim n (Pjs n) (outputs_at gs' t' n)) (gs, t).
+      (fun '(gs', t') => forall c s, In (s, c) hyps -> interp_claim s c (outputs_at gs' t' s)) (gs, t).
   Proof.
     intros Hreach Hsafe Hev. eapply eventually_weaken.
     - apply eventually_will_step_annotate.
       apply eventually_will_step_Forall with
-        (Ps := map (fun n '(gs', t') =>
+        (Ps := map (fun '(s, c) '(gs', t') =>
                       star graph_step init_graph_state t' gs' /\
                         (safe input_source (flat_map inputs_of t') ->
-                         interp_claim n (Pjs n) (outputs_at gs' t' n)))
-                 (Fin.all _)).
-      + apply Forall_map, Forall_forall. intros n _ s s' e t0 (Hstar & HP) Hstep. split.
+                         interp_claim s c (outputs_at gs' t' s)))
+                 hyps).
+      + apply Forall_map, Forall_forall. intros [s c] _ gs1 gs2 e t0 (Hstar & HP) Hstep. split.
         * eapply star_step; eassumption.
         * intros Hsafe'. eapply interp_claim_mono.
           -- apply HP. eapply safe_mono; [ exact Hsafe' | apply submultiset_app_l ].
           -- eapply outputs_at_mono. eassumption.
           -- apply graph_is_safe; [ eapply star_step; eassumption | exact Hsafe' ].
-      + apply Forall_map, Forall_forall. intros n _. eapply eventually_weaken.
-        * apply eventually_will_step_annotate. apply Hev.
+      + apply Forall_map, Forall_forall. intros [s c] Hin. eapply eventually_weaken.
+        * apply eventually_will_step_annotate. apply Hev. exact Hin.
         * intros [gs' t'] ((tr & Hstar & -> & _) & HP). split.
           -- eapply star_app; eassumption.
           -- intros _. exact HP.
-    - intros [gs' t'] ((tr & _ & -> & Hsafe') & Hall) n.
-      apply Forall_map in Hall. rewrite Fin.Forall_all in Hall. apply Hall. auto.
+    - intros [gs' t'] ((tr & _ & -> & Hsafe') & Hall) c s Hin.
+      apply Forall_map in Hall. rewrite Forall_forall in Hall. apply (Hall (s, c) Hin). auto.
   Qed.
 
   Lemma graph_sat_sound gs t loc P :
     star graph_step init_graph_state t gs ->
     safe input_source (flat_map inputs_of t) ->
-    graph_sat (flat_map inputs_of t) loc P ->
+    graph_sat (flat_map inputs_of t) (loc, P) ->
     eventually (will_step graph_step (safe input_source))
       (fun '(gs', t') => interp_claim loc P (outputs_at gs' t' loc)) (gs, t).
   Proof.
-    intros Hreach Hsafe. induction 1.
-    - eapply eventually_trans.
-      + apply eventually_will_step_annotate. eapply eventually_all_claims; eassumption.
+    intros Hreach Hsafe Hsat. remember (loc, P) as sc eqn:Esc. revert loc P Esc.
+    induction Hsat; intros loc P ->.
+    - apply eventually_done. destruct loc; cbn [input_claims] in H.
+      + eapply interp_claim_mono; [ eassumption | apply submultiset_nil_l | ].
+        apply graph_is_safe; assumption.
+      + assumption.
+    - cbv [combines_at_src] in H. fwd. eapply eventually_trans.
+      + apply eventually_will_step_annotate. apply eventually_all_claims; [ assumption .. | ].
+        intros c' s Hin. rewrite Forall_forall in H1. eapply H1; [ exact Hin | reflexivity ].
       + intros [gs' t'] ((tr & Hstar & -> & Hsafe') & Hgs).
         apply step_sat_sound.
         * eapply star_app; eassumption.
         * auto.
-        * eapply combines_sound; [ exact H1 | ]. intros n'. split; [ apply Hgs | ].
-          apply graph_is_safe; [ eapply star_app; eassumption | auto ].
-    - apply eventually_done. eapply interp_claim_mono; [ eassumption | apply submultiset_nil_l | ].
-      apply graph_is_safe; assumption.
-    - apply eventually_done. assumption.
+        * eapply combines_sound; [ eassumption | | exact Hgs ].
+          intros n'. apply graph_is_safe; [ eapply star_app; eassumption | auto ].
   Qed.
 
   Lemma step_sat_complete gs t e gs' dst P :
@@ -602,9 +606,9 @@ Section __.
     graph_step gs e gs' ->
     interp_claim (node_source dst) P (outputs_at gs' (e :: t) (node_source dst)) ->
     outputs_at gs' (e :: t) (node_source dst) = outputs_at gs t (node_source dst) \/
-      exists Pjs,
-        (forall n, interp_claim n (Pjs n) (outputs_at gs t n)) /\
-          combines dst Pjs P.
+      exists hyps,
+        (forall c s, In (s, c) hyps -> interp_claim s c (outputs_at gs t s)) /\
+          combines dst hyps P.
   Proof.
     intros Hreach Hsafe Hstep HP. invert Hstep.
     - left. reflexivity.
@@ -626,32 +630,33 @@ Section __.
   Qed.
 
   Lemma graph_sat_mono inps inps' s P :
-    graph_sat inps s P ->
+    graph_sat inps (s, P) ->
     submultiset inps inps' ->
     safe input_source inps' ->
-    graph_sat inps' s P.
+    graph_sat inps' (s, P).
   Proof.
-    intros Hsat Hsub Hsafe. induction Hsat.
-    - eapply step_sat; eassumption.
-    - apply init_sat. assumption.
-    - apply input_sat. eapply interp_claim_mono; eassumption.
+    intros Hsat Hsub Hsafe. eapply pftree.weaken_hyp; [ exact Hsat | ].
+    intros [s' P'] HP'. destruct s'; cbn [input_claims] in *; [ assumption | ].
+    eapply interp_claim_mono; eassumption.
   Qed.
 
   Lemma graph_sat_complete gs t dst P :
     star graph_step init_graph_state t gs ->
     safe input_source (flat_map inputs_of t) ->
     interp_claim dst P (outputs_at gs t dst) ->
-    graph_sat (flat_map inputs_of t) dst P.
+    graph_sat (flat_map inputs_of t) (dst, P).
   Proof.
     intros Hreach. revert dst P. induction Hreach; intros dst P Hsafe HP.
-    - destruct dst; [ apply init_sat | apply input_sat ]; assumption.
+    - apply pftree.leaf. destruct dst; assumption.
     - assert (Hsafe' : safe input_source (flat_map inputs_of t0)).
       { eapply safe_mono; [ exact Hsafe | apply submultiset_app_l ]. }
-      destruct dst as [n|]; [ | apply input_sat; assumption ].
+      destruct dst as [n|]; [ | apply pftree.leaf; assumption ].
       eapply graph_sat_mono; [ | apply submultiset_app_l | exact Hsafe ].
-      destruct (step_sat_complete _ _ _ _ _ _ Hreach Hsafe' H HP) as [Heq | (Pjs & HPjs & Hsuff)].
+      destruct (step_sat_complete _ _ _ _ _ _ Hreach Hsafe' H HP) as [Heq | (hyps & Hhyps & Hcomb)].
       + apply IHHreach; [ assumption | ]. rewrite <- Heq. assumption.
-      + eapply step_sat; [ | eassumption ]. intros n'. apply IHHreach; [ assumption | apply HPjs ].
+      + eapply pftree.step.
+        * cbv [combines_at_src]. eauto.
+        * apply Forall_forall. intros [s c] Hin. apply IHHreach; [ assumption | ]. apply Hhyps. exact Hin.
   Qed.
 
   (*TODO this is basically suffices with npred_transf := fun P x => P x or sth*)
