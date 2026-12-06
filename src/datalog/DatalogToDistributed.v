@@ -66,22 +66,27 @@ Section __.
     assumption.
   Qed.
 
+  Definition inputs_ok inputs :=
+    safe_output graph_senders input_source inputs /\
+      Forall (fun f => is_input (message.rel f) = true) inputs.
+
   Lemma interp_input_source_knows_fact inputs c  :
     claim.interp input_source c inputs ->
-    safe_output graph_senders input_source inputs ->
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
     knows_fact graph_senders inputs c.
   Proof.
     intros H Hsafe. cbv [claim.interp] in H.
-    destruct (is_input (fact.rel c)) eqn:E.
-    { eapply knows_fact_senders_ext; [eassumption|].
-      symmetry. apply is_input_graph_senders. assumption. }
-    Print safe_output.
-    admit.
-  Admitted.
+    assert (is_input (fact.rel c) = true).
+    { rewrite Forall_forall in Hsafe. destruct c; simpl in H.
+      - apply Hsafe in H. exact H.
+      - apply claim.interp_meta in H. fwd. apply Hsafe in Hp0. exact Hp0. }
+    eapply knows_fact_senders_ext; [eassumption|].
+    symmetry. apply is_input_graph_senders. assumption.
+  Qed.
 
   Lemma input_claims_claim_holds_at_source inputs src c :
     input_claims claim.interp inputs (src, c) ->
-    safe_output graph_senders input_source inputs ->
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
     claim_holds_at_source inputs c src.
   Proof.
     intros H Hsafe. destruct src as [n | ]; cbn [input_claims claim_holds_at_source] in *.
@@ -89,16 +94,35 @@ Section __.
     - apply interp_input_source_knows_fact; assumption.
   Qed.
 
+  Lemma combines_at_src_sound inputs c src hyps :
+    combines_at_src (combines graph_prog is_input) (src, c) hyps ->
+    Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
+    claim_holds_at_source inputs c src.
+  Proof.
+    intros H Hhyps. cbv [combines_at_src] in H. fwd. simpl.
+    cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
+    eapply Forall_impl; [eassumption|]. intros f Hf. Search guaranteed_by_claims.
+    cbv [guaranteed_by_claims] in Hf.
+    Print combines.
+    Print can_claim.
+    Search combines. Search can_claim.
+
   Lemma layout_sound inputs src c :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
     distributed_sat inputs (src, c) ->
     claim_holds_at_source inputs c src.
   Proof.
+    intros Hinputs.
     remember (src, c) as src_c.
     replace src with (fst src_c) by (subst; reflexivity).
     replace c with (snd src_c) by (subst; reflexivity).
     clear src c Heqsrc_c.
     induction 1.
-    - destruct x as [src c]. simpl. fail. cbv [claim_holds_at_source]. cbv [input_claims] in H. fold distributed_sat in H. simpl. cbv [suffices] in H1. Print claim_holds_at_node.
+    - destruct x as [src c]. simpl. apply input_claims_claim_holds_at_source; assumption.
+    - destruct x as [src c]. simpl. cbv [claim_holds_at_source].
+
+
+      fail. cbv [claim_holds_at_source]. cbv [input_claims] in H. fold distributed_sat in H. simpl. cbv [suffices] in H1. Print claim_holds_at_node.
       eassert (Hojs: exists (ojs : source -> list message), _).
       { eapply Fin.choice.
         intros n. specialize (H0 n). Print claim_holds_at_node. Search Forall Forall2 concat.
