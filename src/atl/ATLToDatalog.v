@@ -7,11 +7,11 @@ From Stdlib Require Import Program.Equality.
 
 From ATL Require Import ATL Div Common Reshape.
 
+From Inferpad Require Import TensorToResult ReifyExamples ATLPhoas.
 From Datalog Require Import Datalog Tactics Blocks.
 
 From coqutil Require Import Map.Interface Map.Properties Tactics Permutation Eqb.
 
-From Inferpad Require Import ATLPhoas TensorToResult.
 From Datalog Require Import ATLToDatalogSemantics.
 
 
@@ -2279,13 +2279,7 @@ Qed.
 
 (* see TensorAdd.v *)
 (* see Reify.v - prove string spec *)
-Definition add A B C D (m1 m2 : (list (list (list (list R))))) :=
-    GEN [ i < A ]
-      GEN [ j < C ]
-      GEN [ k < B ]
-      GEN [ l < D ]
-      (m1 _[i;j;k;l] + m2 _[i;j;k;l])%R.
-
-
+Check add_reified.
+Print add_reified.
 
 End __.
