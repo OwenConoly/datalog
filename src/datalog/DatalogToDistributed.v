@@ -173,13 +173,25 @@ Section __.
          - intros (_ & Hin). exists input_source. simpl. auto. }
     cbv [claim_holds_at_node] in HR. fwd. invert HRp0. rename H0 into Hr. apply Exists_exists in Hr.
     destruct Hr as [r Hr]. fwd. apply Hlayout_meta_incl in Hrp0. eapply pftree.step. 2: eassumption.
-    constructor. apply Exists_exists. eexists. split; [eassumption|]. cbv [meta_rule.interp].
-    cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. split; [assumption|].
-    clear Hrp0 Hrp1p0 Hrp1p1. intros nf Hnf. cbv [meta_fact.consistent_with] in Hfp1.
+    constructor. apply Exists_exists. eexists. split; [eassumption|].
+    enough (meta_fact.consistent_with m (fun nf => program.interp p (knows_fact graph_senders inputs) (fact.normal nf))).
+    { enough (meta_rule.pattern_interp r (meta_fact.pattern m) (map meta_fact.pattern hyps0)).
+      { move HRp1 at bottom. (*TODO lemma saying that H, H0, HRp1 imply goal*) admit. }
+      cbv [meta_rule.interp]. cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. split; [assumption|].
+    (*clear Hrp0 Hrp1p0 Hrp1p1.*) intros nf Hnf. cbv [meta_fact.consistent_with] in Hfp1.
     rewrite Hfp1 by assumption. clear Hfp1. rewrite derived_somewhere. split; intros Hnf'; fwd.
     - destruct s.
-      2: { admit. }
-      apply Hfp0' in Hnf'p0.
+      2: { apply filter_In in Hnf'p0. simpl in Hnf'p0. fwd. rewrite is_input_graph_senders in Hx by assumption.
+           destruct Hx as [Hx|[]]. discriminate. }
+      admit.
+    - exists (node_source n0). split.
+      { admit. }
+
+      apply Hlayout_meta in
+      apply Hfp0' in Hnf'p0. simpl in Hnf'p0. cbv [claim_holds_at_node] in Hnf'p0. fwd. exists n0.
+      Search meta_fact.agree.
+      invert Hnf'p0p0. apply Exists_exists in H0
+      Print meta_fact.agree.
   Admitted.
 
   Lemma combines_at_src_sound inputs c src hyps :
