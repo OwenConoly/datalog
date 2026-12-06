@@ -1635,6 +1635,26 @@ Module program.
       cbv [fact_pattern.matches]. auto.
     Qed.
 
+    Lemma meta_rule_interp_of_consistent p Q mr mf mhyps :
+      good_input_set p Q ->
+      meta_rules_valid p ->
+      In mr p.(meta_rules) ->
+      meta_rule.pattern_interp mr mf.(meta_fact.pattern) (map meta_fact.pattern mhyps) ->
+      meta_fact.consistent_with mf (fact.normal_subset (interp p Q)) ->
+      Forall (fun mhyp => interp p Q (fact.meta mhyp)) mhyps ->
+      meta_rule.interp p.(rules) mr mf mhyps.
+    Proof.
+      intros HQ Hvalid Hmr Hpat Hcons Hmhyps. split; [assumption|].
+      intros nf Hnf. rewrite (Hcons nf Hnf). symmetry.
+      eapply one_step_derives_iff; try eassumption.
+      - apply HQ.
+      - eapply Forall_impl; [exact Hmhyps|]. apply valid_impl_honest; assumption.
+      - intros mhyp mf' Hin Hmf' Hpat'. apply meta_fact.eq_of_agree; [assumption|].
+        rewrite Forall_forall in Hmhyps. eapply meta_facts_consistent; eauto.
+        + apply HQ.
+        + intros. eapply fact.set_doesnt_lie_agree; [apply HQ|..]; eassumption.
+    Qed.
+
     (* Lemma staged_program_prog_impl_with_no_meta_rules p1 p2 Q f : *)
     (*   disjoint_lists (flat_map concl_rels p1) (flat_map hyp_rels p2) -> *)
     (*   prog_impl_with_no_meta_rules (p1 ++ p2) Q f -> *)
