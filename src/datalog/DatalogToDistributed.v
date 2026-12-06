@@ -12,6 +12,10 @@ Section __.
   Context (p : program).
   Context (Hmeta_rules : program.meta_rules_valid p).
   Context (Hp_good : Forall (fun R => is_input R = false) (program.concl_rels p)).
+  Context (p_unstupid :
+            forall R,
+              In R (program.hyp_rels p) ->
+              In R (program.concl_rels p) \/ is_input R = true).
 
   Context {node : nodeT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
 
@@ -118,10 +122,10 @@ Section __.
     guaranteed_by_claims graph_prog is_input hyps f ->
     pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
   Proof.
-    intros Hhyps Hf. cbv [guaranteed_by_claims] in Hf. destruct f.
+    intros Hhyps Hf. Print guaranteed_by_claims. cbv [guaranteed_by_claims] in Hf. destruct f.
     { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
       eapply claim_holds_at_source_pftree. eassumption. }
-    fwd.
+    fwd. Print graph_prog_distributes_meta_rules. Print claim_holds_at_node.
   Admitted.
 
   Lemma combines_at_src_sound inputs c src hyps :
