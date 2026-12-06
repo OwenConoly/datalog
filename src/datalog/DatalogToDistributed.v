@@ -141,6 +141,12 @@ Section __.
     - apply inb_true_iff, in_flat_map. eauto.
   Qed.
 
+  Lemma derived_somewhere hyps nf :
+    rule.one_step_derives (program.rules p) hyps nf <->
+      exists n,
+        rule.one_step_derives (program.rules (graph_prog n)) hyps nf.
+  Proof. Admitted.
+
   Lemma guaranteed_by_claims_sound hyps inputs f :
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
     guaranteed_by_claims graph_prog is_input hyps f ->
@@ -150,8 +156,10 @@ Section __.
     intros Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
     { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
       eapply claim_holds_at_source_pftree. eassumption. }
-    fwd. apply neq_nil_iff_exists_in in HR. fwd. pose proof HR as Hx. apply Hfp0 in HR.
-    rewrite Forall_forall in Hhyps. apply Hhyps in HR. simpl in HR.
+    fwd. apply neq_nil_iff_exists_in in HR. fwd. pose proof HR as Hx.
+    rewrite Forall_forall in Hhyps. pose proof (fun s Hs => Hhyps (_, _) (Hfp0 s Hs)) as Hfp0'.
+    clear Hhyps Hfp0 hyps. simpl in Hfp0'.
+    apply Hfp0' in HR.
     cbv [claim_holds_at_source] in HR. destruct x as [n|].
     2: { apply pftree.leaf. eassert (fact.meta _ = _) as ->. 2: eassumption.
          f_equal. apply meta_fact.eq_of_agree; [reflexivity|].
@@ -159,6 +167,12 @@ Section __.
          rewrite (Hfp1 nf Hm), meta_fact.contains_mk, is_input_graph_senders by assumption. split.
          - intros (s & [<-|[]] & Hin). split; [apply Hm | assumption].
          - intros (_ & Hin). exists input_source. simpl. auto. }
+    cbv [claim_holds_at_node] in HR. fwd. invert HRp0. rename H0 into Hr. apply Exists_exists in Hr.
+    destruct Hr as [r Hr]. fwd. apply Hlayout_meta_incl in Hrp0. eapply pftree.step. 2: eassumption.
+    constructor. apply Exists_exists. eexists. split; [eassumption|]. cbv [meta_rule.interp].
+    cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. split; [assumption|].
+    clear Hrp0 Hrp1p0 Hrp1p1. intros nf Hnf. cbv [meta_fact.consistent_with] in Hfp1.
+    rewrite Hfp1 by assumption. clear Hfp1.
   Admitted.
 
   Lemma combines_at_src_sound inputs c src hyps :
