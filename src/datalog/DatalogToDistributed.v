@@ -135,18 +135,25 @@ Section __.
   Proof.
     intros H. apply p_unstupid in H. cbv [graph_senders]. simpl.
     destruct (is_input R); try congruence. destruct H as [H|H]; [|discriminate].
-    fail.
+    cbv [program.normal_concl_rels] in H. apply in_flat_map in H. fwd.
+    apply Hlayout_normal in Hp0. fwd. eapply filter_not_nil with (x := node_source _).
+    - apply in_map. apply Fin.all_Full.
+    - apply inb_true_iff, in_flat_map. eauto.
+  Qed.
 
   Lemma guaranteed_by_claims_sound hyps inputs f :
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
     guaranteed_by_claims graph_prog is_input hyps f ->
-
+    graph_senders (fact.rel f) <> [] ->
     pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
   Proof.
     intros Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
     { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
       eapply claim_holds_at_source_pftree. eassumption. }
-    fwd. apply p_unstupid in HR.
+    fwd. apply neq_nil_iff_exists_in in HR. fwd. apply Hfp0 in HR.
+    rewrite Forall_forall in Hhyps. apply Hhyps in HR. simpl in HR.
+    cbv [claim_holds_at_source] in HR. destruct x as [n|].
+    2: { apply pftree.leaf. admit. }
   Admitted.
 
   Lemma combines_at_src_sound inputs c src hyps :

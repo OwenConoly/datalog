@@ -166,6 +166,10 @@ Lemma impl_in_filter {A} (f : A -> bool) x l :
   In x l -> f x = true -> In x (filter f l).
 Proof. intros. apply filter_In. auto. Qed.
 
+Lemma filter_not_nil {A} (f : A -> bool) x l :
+  In x l -> f x = true -> filter f l <> [].
+Proof. intros Hx Hf Hnil. eapply in_nil. rewrite <- Hnil. apply impl_in_filter; eassumption. Qed.
+
 Lemma Forall2_map_map {A B D} (R : B -> D -> Prop) (f : A -> B) (g : A -> D) (l : list A) :
   Forall (fun x => R (f x) (g x)) l -> Forall2 R (map f l) (map g l).
 Proof.
