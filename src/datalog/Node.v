@@ -266,19 +266,6 @@ Module claim.
       intros pat ems Hf2. cbv beta in Hf2. invert_list_stuff.
       cbn [list_sum fold_right]. rewrite <- plus_n_O. eapply Hdone. eassumption.
     Qed.
-
-    Definition interp_conj (name : sender_label) (Ps : list claim) (ms : list message) :=
-      Forall (fun P => interp name P ms) Ps.
-
-    Lemma interp_conj_mono R_senders name Ps ms ms' :
-      interp_conj name Ps ms ->
-      submultiset ms ms' ->
-      safe_output R_senders name ms' ->
-      interp_conj name Ps ms'.
-    Proof.
-      intros HPs Hsub Hsafe. eapply Forall_impl; [ exact HPs | ].
-      intros. cbv beta in *. eapply interp_mono; eassumption.
-    Qed.
   End __.
 End claim. Abbreviation claim := claim.claim.
 
@@ -341,8 +328,6 @@ Section __.
     exists hyps,
       program.interp_step p c hyps /\
         Forall (knows_fact inps) hyps.
-
-  Definition can_claim_conj (inps : list message) := Forall (can_claim inps).
 
   Local Abbreviation IO_event := (Smallstep.IO_event action_label message).
 
@@ -552,16 +537,6 @@ Section __.
   Proof.
     intros (hyps & Hstep & Hhyps) Hsafe Hsub. exists hyps. split; [ exact Hstep | ].
     eapply Forall_impl; [ eassumption | ]. intros. eapply knows_fact_submultiset; eassumption.
-  Qed.
-
-  Lemma can_claim_conj_mono_inc inps Ps inps' :
-    can_claim_conj inps Ps ->
-    safe_inputs inps' ->
-    submultiset inps inps' ->
-    can_claim_conj inps' Ps.
-  Proof.
-    intros HPs Hsafe Hsub. eapply Forall_impl; [ exact HPs | ].
-    intros. eapply can_claim_mono_inc; eassumption.
   Qed.
 
   Lemma normal_sent_or_step s nf :
@@ -1024,16 +999,6 @@ Section __.
       + rewrite Forall_map. exact Hmh.
   Qed.
 
-  Lemma can_claim_conj_complete t st Ps :
-    star step init t st ->
-    safe_inputs (flat_map inputs_of t) ->
-    claim.interp_conj name Ps (flat_map outputs_of t) ->
-    can_claim_conj (flat_map inputs_of t) Ps.
-  Proof.
-    intros Hstar Hsafe HPs. eapply Forall_impl; [ exact HPs | ].
-    intros. cbv beta in *. eapply can_claim_complete; eassumption.
-  Qed.
-
   Context (Hsenders : forall R, In R (program.normal_concl_rels p) -> In name (R_senders R)).
 
   Lemma sent_rel_sender t s nf :
@@ -1057,26 +1022,6 @@ Section __.
       split; [ reflexivity | ].
       eapply Existsn_le_of_Existsn; [ eapply sent_counts_correct; eassumption | lia ].
     - intros nf Hin. eapply sent_rel_sender; eassumption.
-  Qed.
-
-  Lemma can_claim_conj_sound Ps t st :
-    can_claim_conj (flat_map inputs_of t) Ps ->
-    safe_inputs (flat_map inputs_of t) ->
-    star step init t st ->
-    eventually will_step (fun '(_, t') => claim.interp_conj name Ps (flat_map outputs_of t')) (st, t).
-  Proof.
-    intros HPs Hsafe Hstar. eapply eventually_weaken.
-    - apply eventually_will_step_Forall with
-        (Ps := map (fun P '(s, t') => star step init t' s /\ claim.interp name P (flat_map outputs_of t')) Ps).
-      + rewrite Forall_map. apply Forall_forall. intros P _ s s' e t' (Hst & HP) Hstep. split.
-        * eapply star_step; eassumption.
-        * eapply claim.interp_mono; [ exact HP | apply submultiset_app_l | ].
-          eapply safe_preserved. eapply star_step; eassumption.
-      + rewrite Forall_map. eapply Forall_impl; [ exact HPs | ]. intros P HP. eapply eventually_weaken.
-        * apply eventually_will_step_annotate. eapply can_claim_sound; eassumption.
-        * intros [s t'] ((tr & Hstar' & -> & _) & HP'). split; [ eapply star_app; eassumption | exact HP' ].
-    - intros [s' t'] H. cbv beta in H. rewrite Forall_map in H.
-      eapply Forall_impl; [ exact H | ]. intros P [_ HP]. exact HP.
   Qed.
 End __.
 End node.
