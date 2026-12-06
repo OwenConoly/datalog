@@ -145,7 +145,11 @@ Section __.
     rule.one_step_derives (program.rules p) hyps nf <->
       exists n,
         rule.one_step_derives (program.rules (graph_prog n)) hyps nf.
-  Proof. Admitted.
+  Proof.
+    cbv [rule.one_step_derives]. setoid_rewrite Exists_exists. split; intros; fwd.
+    - apply Hlayout_normal in Hp0p0. fwd. do 2 eexists. split; [|eassumption]. eauto.
+    - eexists. split; [|eassumption]. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
+  Qed.
 
   Lemma guaranteed_by_claims_sound hyps inputs f :
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
