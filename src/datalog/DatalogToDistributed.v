@@ -174,6 +174,16 @@ Section __.
     cbv [claim_holds_at_node] in HR. fwd. invert HRp0. rename H0 into Hr. apply Exists_exists in Hr.
     destruct Hr as [r Hr]. fwd. apply Hlayout_meta_incl in Hrp0. eapply pftree.step. 2: eassumption.
     constructor. apply Exists_exists. eexists. split; [eassumption|].
+    eapply program.meta_rule_interp_of_consistent; try eassumption.
+    4: { apply List.Forall_map. eassumption. }
+    2: { cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. assumption. }
+    { admit. }
+    eapply meta_fact.consistent_with_ext; [eassumption|].
+      in HRp1.
+    - admit.
+    - assumption.
+    -
+    {
     enough (meta_fact.consistent_with m (fun nf => program.interp p (knows_fact graph_senders inputs) (fact.normal nf))).
     { enough (meta_rule.pattern_interp r (meta_fact.pattern m) (map meta_fact.pattern hyps0)).
       { move HRp1 at bottom. (*TODO lemma saying that H, H0, HRp1 imply goal*) admit. }
