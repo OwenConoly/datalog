@@ -150,10 +150,15 @@ Section __.
     intros Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
     { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
       eapply claim_holds_at_source_pftree. eassumption. }
-    fwd. apply neq_nil_iff_exists_in in HR. fwd. apply Hfp0 in HR.
+    fwd. apply neq_nil_iff_exists_in in HR. fwd. pose proof HR as Hx. apply Hfp0 in HR.
     rewrite Forall_forall in Hhyps. apply Hhyps in HR. simpl in HR.
     cbv [claim_holds_at_source] in HR. destruct x as [n|].
-    2: { apply pftree.leaf. admit. }
+    2: { apply pftree.leaf. eassert (fact.meta _ = _) as ->. 2: eassumption.
+         f_equal. apply meta_fact.eq_of_agree; [reflexivity|].
+         apply filter_In in Hx. fwd. intros nf Hm _.
+         rewrite (Hfp1 nf Hm), meta_fact.contains_mk, is_input_graph_senders by assumption. split.
+         - intros (s & [<-|[]] & Hin). split; [apply Hm | assumption].
+         - intros (_ & Hin). exists input_source. simpl. auto. }
   Admitted.
 
   Lemma combines_at_src_sound inputs c src hyps :
@@ -165,7 +170,7 @@ Section __.
     cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
     eapply Forall_impl.
     { apply Forall_and; [exact Hp1p1|]. eapply program.interp_step_hyp_relname_in. eassumption. }
-    simpl. intros. fwd. eapply guaranteed_by_claims_sound; try eassumption. eapply hyp_rels_incl. eassumption.
+    simpl. intros. fwd. eapply guaranteed_by_claims_sound; try eassumption. apply some_senders. eapply hyp_rels_incl. eassumption.
   Qed.
 
   Lemma layout_sound inputs src c :
