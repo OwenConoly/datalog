@@ -15,7 +15,7 @@ Section __.
   Context (p_unstupid :
             forall R,
               In R (program.hyp_rels p) ->
-              In R (program.concl_rels p) \/ is_input R = true).
+              In R (program.normal_concl_rels p) \/ is_input R = true).
 
   Context {node : nodeT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
 
@@ -120,18 +120,6 @@ Section __.
     - apply pftree.leaf. assumption.
   Qed.
 
-  Lemma guaranteed_by_claims_sound hyps inputs f :
-    Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
-    guaranteed_by_claims graph_prog is_input hyps f ->
-    In (fact.rel f) (program.hyp_rels p) ->
-    pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
-  Proof.
-    intros Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
-    { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
-      eapply claim_holds_at_source_pftree. eassumption. }
-    fwd. Print guaranteed_by_claims. Print graph_prog_distributes_meta_rules. Print claim_holds_at_node.
-  Admitted.
-
   Lemma hyp_rels_incl R n :
     In R (program.hyp_rels (graph_prog n)) ->
     In R (program.hyp_rels p).
@@ -140,6 +128,26 @@ Section __.
     - left. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
     - right. eauto.
   Qed.
+
+  Lemma some_senders R :
+    In R (program.hyp_rels p) ->
+    graph_senders R <> [].
+  Proof.
+    intros H. apply p_unstupid in H. cbv [graph_senders]. simpl.
+    destruct (is_input R); try congruence. destruct H as [H|H]; [|discriminate].
+    fail.
+
+  Lemma guaranteed_by_claims_sound hyps inputs f :
+    Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
+    guaranteed_by_claims graph_prog is_input hyps f ->
+
+    pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
+  Proof.
+    intros Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
+    { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
+      eapply claim_holds_at_source_pftree. eassumption. }
+    fwd. apply p_unstupid in HR.
+  Admitted.
 
   Lemma combines_at_src_sound inputs c src hyps :
     combines_at_src (combines graph_prog is_input) (src, c) hyps ->
