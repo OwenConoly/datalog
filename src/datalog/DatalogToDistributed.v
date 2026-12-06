@@ -40,6 +40,9 @@ Section __.
         In R (program.normal_concl_rels (graph_prog n)) ->
         In mr (graph_prog n).(program.meta_rules).
 
+  Context (Hlayout_meta_incl :
+            forall n mr, In mr (graph_prog n).(program.meta_rules) -> In mr p.(program.meta_rules)).
+
   Context (Hlayout_normal : graph_prog_distributes_normal_rules p).
   Context (Hlayout_meta : graph_prog_distributes_meta_rules p).
 
@@ -132,7 +135,11 @@ Section __.
   Lemma hyp_rels_incl R n :
     In R (program.hyp_rels (graph_prog n)) ->
     In R (program.hyp_rels p).
-  Proof. Admitted.
+  Proof.
+    cbv [program.hyp_rels]. rewrite !in_app_iff, !in_flat_map. intros [H|H]; fwd.
+    - left. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
+    - right. eauto.
+  Qed.
 
   Lemma combines_at_src_sound inputs c src hyps :
     combines_at_src (combines graph_prog is_input) (src, c) hyps ->
@@ -143,8 +150,8 @@ Section __.
     cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
     eapply Forall_impl.
     { apply Forall_and; [exact Hp1p1|]. eapply program.interp_step_hyp_relname_in. eassumption. }
-    simpl. intros. fwd. eapply guaranteed_by_claims_sound; try eassumption.
-  Admitted.
+    simpl. intros. fwd. eapply guaranteed_by_claims_sound; try eassumption. eapply hyp_rels_incl. eassumption.
+  Qed.
 
   Lemma layout_sound inputs src c :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
