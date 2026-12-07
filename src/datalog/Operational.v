@@ -372,7 +372,7 @@ Section __.
     program.good_input_set p (op_knows_fact inputs).
   Proof.
     split.
-    - intros [nf | mf] Hf Hconcl; apply concl_rel_not_input in Hconcl;
+    - apply program.disj_concls_no_conflict. intros [nf | mf] Hf Hconcl; apply concl_rel_not_input in Hconcl;
         cbv [fact.rel meta_fact.rel] in Hconcl.
       + destruct Hf as (src & Hf). apply input_fact_is_input in Hf. destruct src; simpl in Hf; congruence.
       + destruct Hf as (Hdone & _). cbv [all_done_with] in Hdone. rewrite Hconcl in Hdone.
@@ -386,8 +386,7 @@ Section __.
     program.interp p (op_knows_fact inputs) (fact.meta mf2) ->
     meta_fact.agree mf1 mf2.
   Proof.
-    pose proof good_input_set_inputs as (Hdisj & Hlie).
-    apply program.meta_facts_consistent; eauto using fact.set_doesnt_lie_agree.
+    apply program.meta_facts_consistent; [apply good_input_set_inputs | assumption].
   Qed.
 
   Lemma derived_meta_fact_honest mf :

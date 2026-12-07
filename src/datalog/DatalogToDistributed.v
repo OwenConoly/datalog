@@ -12,13 +12,16 @@ Section __.
   Context (p : program).
   Context (Hmeta_rules : program.meta_rules_valid p).
   Context (Hp_good : Forall (fun R => is_input R = false) (program.concl_rels p)).
+  Context (p_unstupid :
+            forall R,
+              In R (program.hyp_rels p) ->
+              In R (program.normal_concl_rels p) \/ is_input R = true).
 
   Context {node : nodeT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
 
   #[local] Instance sender_label : sender_labelT := source.
 
   Context (graph_prog : node -> program).
-  Context (Hgraph_good : forall n, Forall (fun R => is_input R = false) (program.concl_rels (graph_prog n))).
 
   Local Abbreviation graph_senders := (Distributed.R_senders graph_prog is_input).
   Local Abbreviation distributed_step := (Distributed.distributed_step graph_prog is_input).
@@ -37,35 +40,256 @@ Section __.
         In R (program.normal_concl_rels (graph_prog n)) ->
         In mr (graph_prog n).(program.meta_rules).
 
+  Context (Hlayout_meta_incl :
+            forall n mr, In mr (graph_prog n).(program.meta_rules) -> In mr p.(program.meta_rules)).
+
   Context (Hlayout_normal : graph_prog_distributes_normal_rules p).
   Context (Hlayout_meta : graph_prog_distributes_meta_rules p).
 
   Definition claim_holds_at_node inputs (c : claim) (n : node) :=
-    match c with
-    | fact.normal nf =>
-        program.interp p (knows_fact graph_senders inputs) (fact.normal nf)
-    | fact.meta mf =>
-        forall nf,
-          fact_pattern.matches mf.(meta_fact.pattern) nf ->
-          fset.contains mf.(meta_fact.set) nf.(normal_fact.args) <->
-            exists hyps,
-              program.interp_step (graph_prog n) (fact.normal nf) hyps /\
-                Forall (program.interp p (knows_fact graph_senders inputs)) hyps
-    end.
+    exists hyps,
+      program.interp_step (graph_prog n) c hyps /\
+        Forall (program.interp p (knows_fact graph_senders inputs)) hyps.
 
   Definition claim_holds_at_source inputs (c : claim) (s : source) :=
     match s with
-    | input_source => (*TODO this sounds weird, seems to be correct almost by accident*) knows_fact graph_senders inputs c
+    | input_source => knows_fact graph_senders inputs c
     | node_source n => claim_holds_at_node inputs c n
     end.
 
-  Lemma layout_sound inputs Ps src :
-    distributed_sat inputs src Ps ->
-    Forall (fun P => claim_holds_at_source inputs P src) Ps.
+  Lemma is_input_graph_senders R :
+    is_input R = true ->
+    graph_senders R = [input_source].
   Proof.
+    cbv [graph_senders Fin.all]. simpl. intros H. rewrite H. f_equal.
+    apply filter_eq_nil. intros s Hs. apply in_map_iff in Hs. fwd. simpl.
+    rewrite_false (inb _ _); [reflexivity|].
+    rewrite Forall_forall in Hp_good. intros H'. cbv [graph_prog_distributes_normal_rules] in Hlayout_normal.
+    enough (is_input R = false) by congruence. apply Hp_good. Search program.concl_rels.
+    apply program.normal_concl_rel_concl. cbv [program.normal_concl_rels] in H'.
+    apply in_flat_map in H'. fwd.
+    apply in_flat_map. eexists. split.
+    { apply Hlayout_normal. eauto. }
+    assumption.
+  Qed.
+
+  Definition inputs_ok inputs :=
+    safe_output graph_senders input_source inputs /\
+      Forall (fun f => is_input (message.rel f) = true) inputs.
+
+  Lemma interp_input_source_knows_fact inputs c  :
+    claim.interp input_source c inputs ->
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    knows_fact graph_senders inputs c.
+  Proof.
+    intros H Hsafe. cbv [claim.interp] in H.
+    assert (is_input (fact.rel c) = true).
+    { rewrite Forall_forall in Hsafe. destruct c; simpl in H.
+      - apply Hsafe in H. exact H.
+      - apply claim.interp_meta in H. fwd. apply Hsafe in Hp0. exact Hp0. }
+    eapply knows_fact_senders_ext; [eassumption|].
+    symmetry. apply is_input_graph_senders. assumption.
+  Qed.
+
+  Lemma input_claims_claim_holds_at_source inputs src c :
+    input_claims claim.interp inputs (src, c) ->
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    claim_holds_at_source inputs c src.
+  Proof.
+    intros H Hsafe. destruct src as [n | ]; cbn [input_claims claim_holds_at_source] in *.
+    - exfalso. eapply claim.interp_nil. exact H.
+    - apply interp_input_source_knows_fact; assumption.
+  Qed.
+
+  Lemma claim_holds_at_node_pftree inputs f n :
+    claim_holds_at_node inputs (fact.normal f) n ->
+    program.interp p (knows_fact graph_senders inputs) (fact.normal f).
+  Proof.
+    intros H. cbv [claim_holds_at_node] in H. fwd. eapply pftree.step.
+    { constructor. apply Exists_exists. invert Hp0. fwd. eexists. split; [|eassumption].
+      apply Hlayout_normal. eauto. }
+    assumption.
+  Qed.
+
+  Lemma claim_holds_at_source_pftree inputs f s :
+    claim_holds_at_source inputs (fact.normal f) s ->
+    program.interp p (knows_fact graph_senders inputs) (fact.normal f).
+  Proof.
+    cbv [claim_holds_at_source]. intros H. destruct s.
+    - eapply claim_holds_at_node_pftree. eassumption.
+    - apply pftree.leaf. assumption.
+  Qed.
+
+  Lemma hyp_rels_incl R n :
+    In R (program.hyp_rels (graph_prog n)) ->
+    In R (program.hyp_rels p).
+  Proof.
+    cbv [program.hyp_rels]. rewrite !in_app_iff, !in_flat_map. intros [H|H]; fwd.
+    - left. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
+    - right. eauto.
+  Qed.
+
+  Lemma some_senders R :
+    In R (program.hyp_rels p) ->
+    graph_senders R <> [].
+  Proof.
+    intros H. apply p_unstupid in H. cbv [graph_senders]. simpl.
+    destruct (is_input R); try congruence. destruct H as [H|H]; [|discriminate].
+    cbv [program.normal_concl_rels] in H. apply in_flat_map in H. fwd.
+    apply Hlayout_normal in Hp0. fwd. eapply filter_not_nil with (x := node_source _).
+    - apply in_map. apply Fin.all_Full.
+    - apply inb_true_iff, in_flat_map. eauto.
+  Qed.
+
+  Lemma derived_somewhere hyps nf :
+    rule.one_step_derives (program.rules p) hyps nf <->
+      exists n,
+        rule.one_step_derives (program.rules (graph_prog n)) hyps nf.
+  Proof.
+    cbv [rule.one_step_derives]. setoid_rewrite Exists_exists. split; intros; fwd.
+    - apply Hlayout_normal in Hp0p0. fwd. do 2 eexists. split; [|eassumption]. eauto.
+    - eexists. split; [|eassumption]. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
+  Qed.
+
+  Lemma good_inputs inputs :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    program.good_input_set p (knows_fact graph_senders inputs).
+  Proof.
+    intros Hinputs. rewrite Forall_forall in Hinputs, Hp_good.
+    cbv [program.good_input_set program.no_conflict]. ssplit.
+    - intros nf Hnf Hin. apply Hinputs in Hnf. apply program.meta_concl_rel_concl, Hp_good in Hin.
+      simpl in Hnf. congruence.
+    - intros mf (num & (expected & Hexp & _) & _) Hin.
+      pose proof Hin as Hnot_input. apply program.normal_concl_rel_concl, Hp_good in Hnot_input.
+      cbv [program.normal_concl_rels] in Hin. apply in_flat_map in Hin. fwd.
+      apply Hlayout_normal in Hinp0. fwd.
+      eapply Forall2_In_l in Hexp.
+      2: { apply Distributed.node_sends_concl_rels. apply in_flat_map. eauto. }
+      fwd. apply Hinputs in Hexpp1. cbv [meta_fact.rel] in *. simpl in Hexpp1. congruence.
+    - intros mf (_ & _ & _ & Hcons). exact Hcons.
+  Qed.
+
+  Lemma meta_claims_ok inputs mf nf n :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    claim_holds_at_node inputs (fact.meta mf) n ->
+    fact_pattern.matches (meta_fact.pattern mf) nf ->
+    fset.contains mf.(meta_fact.set) nf.(normal_fact.args) <->
+      claim_holds_at_node inputs (fact.normal nf) n.
+  Proof.
+    intros Hinps (hyps & Hstep & Hhyps) Hnf. invert Hstep.
+    apply Exists_exists in H0. destruct H0 as (mr & Hmr & Hpat & Hset).
+    rewrite Hset by assumption. clear Hset. rewrite List.Forall_map in Hhyps.
+    assert (Hcons : Forall (fun mhyp => meta_fact.consistent_with mhyp
+                       (fact.normal_subset (program.interp p (knows_fact graph_senders inputs)))) hyps0).
+    { eapply Forall_impl; [exact Hhyps|]. intros mhyp Hmhyp.
+      eapply program.valid_impl_honest; [exact Hmeta_rules | apply good_inputs; assumption | exact Hmhyp]. }
+    cbv [rule.one_step_derives claim_holds_at_node]. split.
+    - intros (hyps' & Hr & Himpl). exists hyps'. split.
+      + constructor. assumption.
+      + eapply Forall_impl; [exact Himpl|]. intros. eapply program.implied_by_mfs_sound; eassumption.
+    - intros (hyps' & Hstep & Hhyps'). invert Hstep. exists hyps'. split; [assumption|].
+      apply Exists_exists in H0. destruct H0 as (r & Hr & Hri).
+      pose proof (Hmeta_rules mr r (Hlayout_meta_incl _ _ Hmr) (proj2 (Hlayout_normal r) ltac:(eauto))
+                    _ _ _ _ Hpat Hri Hnf) as Hcov.
+      eapply Forall_impl; [eapply Forall_and; [exact Hcov | exact Hhyps']|].
+      intros f [Hc Hf]. eapply program.implied_by_mfs_complete; try eassumption.
+      intros mhyp mf' Hin Hmf' Hpat'. apply meta_fact.eq_of_agree; [assumption|].
+      eapply program.meta_facts_consistent; [apply good_inputs, Hinps | exact Hmeta_rules | | exact Hmf'].
+      rewrite Forall_forall in Hhyps. auto.
+  Qed.
+
+  Lemma guaranteed_by_claims_sound hyps inputs f :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
+    guaranteed_by_claims graph_prog is_input hyps f ->
+    graph_senders (fact.rel f) <> [] ->
+    pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
+  Proof.
+    intros Hinps Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
+    { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
+      eapply claim_holds_at_source_pftree. eassumption. }
+    fwd. apply neq_nil_iff_exists_in in HR. fwd. pose proof HR as Hx.
+    rewrite Forall_forall in Hhyps. pose proof (fun s Hs => Hhyps (_, _) (Hfp0 s Hs)) as Hfp0'.
+    clear Hhyps Hfp0 hyps. simpl in Hfp0'.
+    apply Hfp0' in HR.
+    cbv [claim_holds_at_source] in HR. destruct x as [n|].
+    2: { apply pftree.leaf. eassert (fact.meta _ = _) as ->. 2: eassumption.
+         f_equal. apply meta_fact.eq_of_agree; [reflexivity|].
+         apply filter_In in Hx. fwd. intros nf Hm _.
+         rewrite (Hfp1 nf Hm), meta_fact.contains_mk, is_input_graph_senders by assumption. split.
+         - intros (s & [<-|[]] & Hin). split; [apply Hm | assumption].
+         - intros (_ & Hin). exists input_source. simpl. auto. }
+    cbv [claim_holds_at_node] in HR. fwd. invert HRp0. rename H0 into Hr. apply Exists_exists in Hr.
+    destruct Hr as [r Hr]. fwd. apply Hlayout_meta_incl in Hrp0. eapply pftree.step. 2: eassumption.
+    constructor. apply Exists_exists. eexists. split; [eassumption|].
+    eapply program.meta_rule_interp_of_consistent; try eassumption. all: cycle -1.
+    - apply List.Forall_map. eassumption.
+    - apply good_inputs. eassumption.
+    - cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. assumption.
+    - eapply meta_fact.consistent_with_ext; [exact Hfp1|]. clear Hfp1. simpl. intros nf Hnf.
+      cbv [fact.normal_subset].
+      pose proof meta_claims_ok as H''. specialize H'' with (1 := Hinps).
+      split; intros H'.
+      + fwd.
+        destruct s.
+        2: { apply filter_In in H'p0. simpl in H'p0. fwd. rewrite is_input_graph_senders in Hx by assumption.
+             destruct Hx as [Hx|[]]. discriminate. }
+        eapply claim_holds_at_node_pftree. rewrite <- H''.
+        2: { apply Hfp0' with (s := node_source _). eassumption. }
+        2: { simpl. assumption. }
+        simpl. apply meta_fact.contains_to_canonical_set. split; [|assumption].
+        destruct Hnf. assumption.
+      + invert H'.
+        { simpl in H. cbv [knows_normal_fact] in H. rewrite Forall_forall in Hinps.
+          specialize (Hinps _ H). simpl in Hinps. rewrite is_input_graph_senders in Hx.
+          2: { cbv [fact_pattern.matches] in Hnf. simpl in Hnf. fwd. simpl.
+               replace (fact_pattern.rel (meta_fact.pattern m)) with (meta_fact.rel m) in * by (destruct m; reflexivity).
+               rewrite Hnfp0. assumption. }
+          destruct Hx as [Hx|[]]. discriminate. }
+        invert H. apply Exists_exists in H2. fwd. apply Hlayout_normal in H2p0. fwd.
+        exists (node_source n0).
+        assert (Hn0: In (node_source n0) (graph_senders (meta_fact.rel m))).
+        { eapply Distributed.node_sends_concl_rels, program.rule_normal_concl_rel_in; [eassumption|].
+          destruct Hnf as [Hrel _]. cbv [meta_fact.rel]. rewrite Hrel.
+          eapply rule.interp_concl_relname_in. eassumption. }
+        split; [assumption|].
+        apply Hfp0' in Hn0. simpl in Hn0. eapply H'' in Hn0.
+        2: { simpl. eassumption. }
+        eassert (claim_holds_at_node _ _ _) as H'.
+        2: { apply Hn0 in H'. cbv [meta_fact.matches] in H'. simpl in H'.
+             apply meta_fact.contains_to_canonical_set in H'. fwd. assumption. }
+        cbv [claim_holds_at_node]. eexists. split.
+        { constructor. apply Exists_exists. eauto. }
+        assumption.
+  Qed.
+
+  Lemma combines_at_src_sound inputs c src hyps :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    combines_at_src (combines graph_prog is_input) (src, c) hyps ->
+    Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
+    claim_holds_at_source inputs c src.
+  Proof.
+    intros Hinps H Hhyps. cbv [combines_at_src] in H. fwd. simpl.
+    cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
+    eapply Forall_impl.
+    { apply Forall_and; [exact Hp1p1|]. eapply program.interp_step_hyp_relname_in. eassumption. }
+    simpl. intros. fwd. eapply guaranteed_by_claims_sound; try eassumption. apply some_senders. eapply hyp_rels_incl. eassumption.
+  Qed.
+
+  Lemma layout_sound inputs src c :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    distributed_sat inputs (src, c) ->
+    claim_holds_at_source inputs c src.
+  Proof.
+    intros Hinputs.
+    remember (src, c) as src_c.
+    replace src with (fst src_c) by (subst; reflexivity).
+    replace c with (snd src_c) by (subst; reflexivity).
+    clear src c Heqsrc_c.
     induction 1.
-    -
-  Abort.
+    - destruct x as [src c]. simpl. apply input_claims_claim_holds_at_source; assumption.
+    - destruct x as [src c]. simpl. eapply combines_at_src_sound; eassumption.
+  Qed.
 
   Lemma layout_sound_out inputs f :
     distributed_output_sat inputs (fun outs => knows_fact graph_senders outs f) ->

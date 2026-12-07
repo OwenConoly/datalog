@@ -81,50 +81,7 @@ Section Distributed.
   Lemma In_R_senders R s : In s (R_senders R) <-> sends R s = true.
   Proof. cbv [R_senders]. rewrite filter_In. pose proof (Fin.all_Full s). tauto. Qed.
 
-  Local Abbreviation decomposes := (decomposes forward claim.interp_conj (safe_output R_senders)).
-
-  Lemma decomposes_impl ojs d Q1 Q2 :
-    decomposes ojs d Q1 ->
-    (forall inps, Q1 inps -> Q2 inps) ->
-    decomposes ojs d Q2.
-  Proof. intros (Pjs & HPjs & Hsuff) HQ. exists Pjs. split; [ exact HPjs | ]. auto. Qed.
-
-  Lemma decomposes_and ojs d Q1 Q2 :
-    decomposes ojs d Q1 ->
-    decomposes ojs d Q2 ->
-    decomposes ojs d (fun inps => Q1 inps /\ Q2 inps).
-  Proof.
-    cbv [Graph2WithIO.decomposes claim.interp_conj]. intros (Pjs1 & H1 & Hsuff1) (Pjs2 & H2 & Hsuff2).
-    exists (fun s => Pjs1 s ++ Pjs2 s). split.
-    - intros s. rewrite Forall_app. auto.
-    - intros ojs' Hojs'. split.
-      + apply Hsuff1. intros s. destruct (Hojs' s) as [Hs Hsafe]. rewrite Forall_app in Hs. tauto.
-      + apply Hsuff2. intros s. destruct (Hojs' s) as [Hs Hsafe]. rewrite Forall_app in Hs. tauto.
-  Qed.
-
-  Lemma decomposes_Forall {A} ojs d (Q : A -> list message -> Prop) xs :
-    Forall (fun x => decomposes ojs d (Q x)) xs ->
-    decomposes ojs d (fun inps => Forall (fun x => Q x inps) xs).
-  Proof.
-    induction 1 as [ | x xs Hx _ IH ].
-    - exists (fun _ => []). split; intros; constructor.
-    - eapply decomposes_impl.
-      + apply decomposes_and; [ exact Hx | exact IH ].
-      + intros inps [? ?]. constructor; assumption.
-  Qed.
-
-  Lemma decomposes_normal ojs d nf :
-    In (message.normal nf) (inputs_of_outputs forward ojs d) ->
-    decomposes ojs d (fun inps => In (message.normal nf) inps).
-  Proof.
-    intros Hin. apply In_inputs_of_outputs in Hin. destruct Hin as (s & Hin & Hfw).
-    exists (fun s' => if eqb s s' then [fact.normal nf] else []). split.
-    - intros s'. destr (eqb s s').
-      + constructor; [ exact Hin | constructor ].
-      + constructor.
-    - intros ojs' Hojs'. destruct (Hojs' s) as [Hs _]. rewrite_true (eqb s s) in Hs by reflexivity.
-      apply Forall_inv in Hs. apply In_inputs_of_outputs. eauto.
-  Qed.
+  Local Abbreviation decomposes := (decomposes forward claim.interp (safe_output R_senders)).
 
   Lemma sender_counts_of_inputs ojs d pat es :
     (forall s, safe_output R_senders s (ojs s)) ->
@@ -179,78 +136,165 @@ Section Distributed.
       destruct Hm as [Hrel _]. cbv [forward]. cbn [message.rel]. rewrite <- Hrel. exact Hfw.
   Qed.
 
-  Lemma decomposes_meta ojs d mf :
-    (forall s, safe_output R_senders s (ojs s)) ->
-    knows_meta_fact R_senders (inputs_of_outputs forward ojs d) mf ->
-    decomposes ojs d (fun inps => knows_meta_fact R_senders inps mf).
+  Definition guaranteed_by_claims (hyps : list (source * claim)) (f : fact) :=
+    match f with
+    | fact.normal nf => exists s, In (s, fact.normal nf) hyps
+    | fact.meta mf =>
+        exists vals,
+          (forall s,
+              In s (R_senders (meta_fact.rel mf)) ->
+              In (s, fact.meta (meta_fact.mk mf.(meta_fact.pattern) (vals s))) hyps) /\
+            meta_fact.consistent_with mf
+              (fun nf => exists s, In s (R_senders (meta_fact.rel mf)) /\ In nf.(normal_fact.args) (vals s))
+    end.
+
+  Lemma guaranteed_by_claims_incl hyps1 hyps2 h :
+    guaranteed_by_claims hyps1 h ->
+    incl hyps1 hyps2 ->
+    guaranteed_by_claims hyps2 h.
   Proof.
-    intros Hsafe (num & (es & Hdone & ->) & Hnum & Hcons). cbv [meta_fact.rel] in *.
-    pose proof (sender_counts_of_inputs _ _ _ _ Hsafe Hdone Hnum) as Hsend.
-    exists (fun s => if sends mf.(meta_fact.pattern).(fact_pattern.rel) s
-             then [fact.meta (sent_meta_fact (ojs s) mf.(meta_fact.pattern))] else []).
-    split.
-    - intros s. destruct (sends _ s) eqn:Hs; [ | constructor ].
-      rewrite <- In_R_senders in Hs. destruct (Hsend s Hs) as (e & Hin & _ & Hge).
-      constructor; [ | constructor ]. eapply interp_sent_meta_fact; eassumption.
-    - intros ojs' Hojs'.
-      assert (Hsend' : forall s,
-                 In s (R_senders mf.(meta_fact.pattern).(fact_pattern.rel)) ->
-                 exists n',
-                   In (message.done_with mf.(meta_fact.pattern) s n') (ojs' s) /\
-                     rel_forward d mf.(meta_fact.pattern).(fact_pattern.rel) = true /\
-                     Existsn (message.matches mf.(meta_fact.pattern)) n' (ojs' s) /\
-                     meta_fact.consistent_with (sent_meta_fact (ojs s) mf.(meta_fact.pattern))
-                       (knows_normal_fact (ojs' s))).
-      { intros s Hs. destruct (Hsend s Hs) as (_ & _ & Hfw & _).
-        rewrite In_R_senders in Hs. destruct (Hojs' s) as [Hc Hsafe']. rewrite Hs in Hc.
-        apply Forall_inv in Hc. destruct (interp_meta_safe _ _ _ _ Hc Hsafe') as (n' & Hin & Hn' & Hcons').
-        exists n'. ssplit; assumption. }
-      pose proof (proj2 (Forall_forall _ _) Hsend') as Hns'.
-      apply Forall_exists_r_Forall2 in Hns'. destruct Hns' as (ns' & Hns').
-      exists (list_sum ns'). ssplit.
-      + exists ns'. split; [ | reflexivity ].
-        eapply Forall2_impl; [ exact Hns' | ]. intros s n' (Hin & Hfw & _).
-        apply In_inputs_of_outputs. eauto.
-      + apply inputs_count_of_senders; [ apply Hojs' | ].
-        eapply Forall2_impl; [ exact Hns' | ]. intros s n' (_ & Hfw & Hn' & _). split; assumption.
-      + intros nf Hm. rewrite (Hcons nf Hm). cbv [knows_normal_fact]. rewrite !In_inputs_of_outputs.
-        assert (Hagree : forall s, In (message.normal nf) (ojs s) <-> In (message.normal nf) (ojs' s)).
-        { intros s. destruct (sends mf.(meta_fact.pattern).(fact_pattern.rel) s) eqn:Hs.
-          - rewrite <- In_R_senders in Hs. destruct (Hsend' s Hs) as (n' & _ & _ & _ & Hcons').
-            exact (meta_fact.consistent_with_iff _ _ _ _ (sent_meta_fact_consistent _ _) Hcons' Hm).
-          - assert (Hns : ~ In s (R_senders mf.(meta_fact.pattern).(fact_pattern.rel)))
-              by (rewrite In_R_senders; congruence).
-            split; intros Hin; exfalso; apply Hns.
-            + eapply safe_output_sender; [ apply Hsafe | exact Hin | exact Hm ].
-            + eapply safe_output_sender; [ apply Hojs' | exact Hin | exact Hm ]. }
-        setoid_rewrite Hagree. reflexivity.
+    intros Hg Hincl. destruct h as [nf | mf]; cbn [guaranteed_by_claims] in *.
+    - destruct Hg as (s & Hin). eauto.
+    - destruct Hg as (vals & Hvals & Hcons). exists vals. split; [ | exact Hcons ].
+      intros s Hs. apply Hincl, Hvals, Hs.
   Qed.
 
-  Lemma decomposes_knows_fact ojs d h :
+  Lemma claims_Forall {A} ojs (Q : list (source * claim) -> A -> Prop) xs :
+    (forall hyps1 hyps2 x, Q hyps1 x -> incl hyps1 hyps2 -> Q hyps2 x) ->
+    Forall (fun x =>
+              exists hyps,
+                (forall c s, In (s, c) hyps -> claim.interp s c (ojs s)) /\ Q hyps x) xs ->
+    exists hyps,
+      (forall c s, In (s, c) hyps -> claim.interp s c (ojs s)) /\ Forall (Q hyps) xs.
+  Proof.
+    intros HQ. induction 1 as [ | x xs Hx _ IH ].
+    - exists []. split; [ intros ? ? [] | constructor ].
+    - destruct Hx as (hyps1 & Hhyps1 & HQ1). destruct IH as (hyps2 & Hhyps2 & HQ2).
+      exists (hyps1 ++ hyps2). split.
+      + intros c s Hin. apply in_app_iff in Hin. destruct Hin; auto.
+      + constructor.
+        * eapply HQ; [ exact HQ1 | apply incl_appl, incl_refl ].
+        * eapply Forall_impl; [ exact HQ2 | ]. intros.
+          eapply HQ; [ eassumption | apply incl_appr, incl_refl ].
+  Qed.
+
+  Lemma knows_fact_of_claims ojs d hyps h :
+    (forall s, safe_output R_senders s (ojs s)) ->
+    (forall c s, In (s, c) hyps -> claim.interp s c (ojs s)) ->
+    rel_forward d (fact.rel h) = true ->
+    guaranteed_by_claims hyps h ->
+    knows_fact R_senders (inputs_of_outputs forward ojs d) h.
+  Proof.
+    intros Hsafe Hclaims Hfw Hg. destruct h as [nf | mf]; cbn [guaranteed_by_claims fact.rel] in *.
+    - destruct Hg as (s & Hin). cbv [knows_fact knows_normal_fact].
+      apply In_inputs_of_outputs. exists s. split; [ exact (Hclaims _ _ Hin) | exact Hfw ].
+    - destruct Hg as (vals & Hvals & Hcons). cbv [meta_fact.rel] in *.
+      assert (Hsend : forall s,
+                 In s (R_senders mf.(meta_fact.pattern).(fact_pattern.rel)) ->
+                 exists n,
+                   In (message.done_with mf.(meta_fact.pattern) s n) (ojs s) /\
+                     Existsn (message.matches mf.(meta_fact.pattern)) n (ojs s) /\
+                     meta_fact.consistent_with (meta_fact.mk mf.(meta_fact.pattern) (vals s))
+                       (knows_normal_fact (ojs s))).
+      { intros s Hs. apply (claim.interp_meta s (meta_fact.mk mf.(meta_fact.pattern) (vals s))).
+        apply Hclaims, Hvals, Hs. }
+      pose proof (proj2 (Forall_forall _ _) Hsend) as Hns.
+      apply Forall_exists_r_Forall2 in Hns. destruct Hns as (ns & Hns).
+      exists (list_sum ns). ssplit.
+      + exists ns. split; [ | reflexivity ].
+        eapply Forall2_impl; [ exact Hns | ]. intros s n (Hin & _).
+        apply In_inputs_of_outputs. eauto.
+      + apply inputs_count_of_senders; [ exact Hsafe | ].
+        eapply Forall2_impl; [ exact Hns | ]. intros s n (_ & Hn & _). split; assumption.
+      + intros nf Hm. rewrite (Hcons nf Hm). cbv [knows_normal_fact]. rewrite In_inputs_of_outputs. split.
+        * intros (s & Hs & Hin). destruct (Hsend s Hs) as (n & _ & _ & Hcons_s). exists s. split.
+          -- apply (Hcons_s nf Hm). apply meta_fact.contains_mk. split; [ exact (proj2 Hm) | exact Hin ].
+          -- destruct Hm as [Hrel _]. cbv [forward]. cbn [message.rel]. rewrite <- Hrel. exact Hfw.
+        * intros (s & Hin & _).
+          assert (Hs : In s (R_senders mf.(meta_fact.pattern).(fact_pattern.rel))).
+          { eapply safe_output_sender; [ apply Hsafe | exact Hin | exact Hm ]. }
+          destruct (Hsend s Hs) as (n & _ & _ & Hcons_s). exists s. split; [ exact Hs | ].
+          apply (proj2 (Hcons_s nf Hm)), meta_fact.contains_mk in Hin. exact (proj2 Hin).
+  Qed.
+
+  Lemma claims_of_knows_fact ojs d h :
     (forall s, safe_output R_senders s (ojs s)) ->
     knows_fact R_senders (inputs_of_outputs forward ojs d) h ->
-    decomposes ojs d (fun inps => knows_fact R_senders inps h).
+    exists hyps,
+      (forall c s, In (s, c) hyps -> claim.interp s c (ojs s)) /\
+        guaranteed_by_claims hyps h.
   Proof.
     intros Hsafe Hh. destruct h as [nf | mf].
-    - apply decomposes_normal. exact Hh.
-    - apply decomposes_meta; assumption.
+    - cbv [knows_fact knows_normal_fact] in Hh. apply In_inputs_of_outputs in Hh.
+      destruct Hh as (s & Hin & _). exists [(s, fact.normal nf)]. split.
+      + intros c s' [Heq | []]. invert Heq. exact Hin.
+      + exists s. left. reflexivity.
+    - destruct Hh as (num & (es & Hdone & ->) & Hnum & Hcons). cbv [meta_fact.rel] in *.
+      pose proof (sender_counts_of_inputs _ _ _ _ Hsafe Hdone Hnum) as Hsend.
+      exists (map (fun s => (s, fact.meta (sent_meta_fact (ojs s) mf.(meta_fact.pattern))))
+                (R_senders mf.(meta_fact.pattern).(fact_pattern.rel))).
+      split.
+      + intros c s Hin. apply in_map_iff in Hin. destruct Hin as (s' & Heq & Hs). invert Heq.
+        destruct (Hsend s Hs) as (e & Hin & _ & Hge).
+        apply interp_sent_meta_fact with (num := e); [ exact Hin | ].
+        apply Existsn_of_ge_le; [ exact Hge | ]. eapply (proj1 (Hsafe s)). exact Hin.
+      + exists (fun s => filter_map (normal_args_with mf.(meta_fact.pattern).(fact_pattern.rel)) (ojs s)).
+        split.
+        * intros s Hs. apply in_map_iff. exists s. split; [ reflexivity | exact Hs ].
+        * intros nf Hm. rewrite (Hcons nf Hm). cbv [knows_normal_fact]. rewrite In_inputs_of_outputs. split.
+          -- intros (s & Hin & _). exists s. split.
+             ++ eapply safe_output_sender; [ apply Hsafe | exact Hin | exact Hm ].
+             ++ apply (proj2 (sent_meta_fact_consistent _ _ nf Hm)), meta_fact.contains_mk in Hin.
+                exact (proj2 Hin).
+          -- intros (s & Hs & Hin). destruct (Hsend s Hs) as (_ & _ & Hfw & _). exists s. split.
+             ++ apply (sent_meta_fact_consistent _ _ nf Hm). apply meta_fact.contains_mk.
+                split; [ exact (proj2 Hm) | exact Hin ].
+             ++ destruct Hm as [Hrel _]. cbv [forward]. cbn [message.rel]. rewrite <- Hrel. exact Hfw.
   Qed.
 
-  Lemma can_claim_conj_decomposes prog ojs d Ps :
+  Definition combines n hyps (P : claim) :=
+    exists hs,
+      program.interp_step (graph_prog n) P hs /\
+        Forall (guaranteed_by_claims hyps) hs.
+
+  Lemma can_claim_of_combines n hyps P ojs :
+    combines n hyps P ->
     (forall s, safe_output R_senders s (ojs s)) ->
-    can_claim_conj R_senders prog (inputs_of_outputs forward ojs d) Ps ->
-    decomposes ojs d (fun inps => can_claim_conj R_senders prog inps Ps).
+    (forall c s, In (s, c) hyps -> claim.interp s c (ojs s)) ->
+    can_claim R_senders (graph_prog n) (inputs_of_outputs forward ojs (node_destn n)) P.
   Proof.
-    intros Hsafe HPs. apply decomposes_Forall. eapply Forall_impl; [ exact HPs | ].
-    intros P (hyps & Hstep & Hhyps).
-    apply decomposes_impl with (Q1 := fun inps => Forall (knows_fact R_senders inps) hyps).
-    - apply decomposes_Forall. eapply Forall_impl; [ exact Hhyps | ].
-      intros h Hh. apply decomposes_knows_fact; assumption.
-    - intros inps Hk. exists hyps. split; assumption.
+    intros (hs & Hstep & Hhs) Hsafe Hclaims. exists hs. split; [ exact Hstep | ].
+    eapply Forall_impl.
+    - apply Forall_and; [ exact Hhs | eapply program.interp_step_hyp_relname_in; eassumption ].
+    - intros h (Hg & Hrel). eapply knows_fact_of_claims; try eassumption.
+      cbv [rel_forward]. apply inb_true_iff. exact Hrel.
+  Qed.
+
+  Lemma combines_of_can_claim n ojs P :
+    (forall s, safe_output R_senders s (ojs s)) ->
+    can_claim R_senders (graph_prog n) (inputs_of_outputs forward ojs (node_destn n)) P ->
+    exists hyps,
+      (forall c s, In (s, c) hyps -> claim.interp s c (ojs s)) /\ combines n hyps P.
+  Proof.
+    intros Hsafe (hs & Hstep & Hhs).
+    destruct (claims_Forall ojs guaranteed_by_claims hs) as (hyps & Hhyps & Hg).
+    - intros. eapply guaranteed_by_claims_incl; eassumption.
+    - eapply Forall_impl; [ exact Hhs | ]. intros. eapply claims_of_knows_fact; eassumption.
+    - exists hyps. split; [ exact Hhyps | ]. exists hs. split; assumption.
+  Qed.
+
+  Lemma decomposes_knows_fact ojs h :
+    (forall s, safe_output R_senders s (ojs s)) ->
+    knows_fact R_senders (inputs_of_outputs forward ojs output_destn) h ->
+    decomposes ojs output_destn (fun inps => knows_fact R_senders inps h).
+  Proof.
+    intros Hsafe Hh. destruct (claims_of_knows_fact _ _ _ Hsafe Hh) as (hyps & Hhyps & Hg).
+    exists hyps. split; [ exact Hhyps | ]. intros ojs' Hsafe' Hclaims'.
+    eapply knows_fact_of_claims; try eassumption. reflexivity.
   Qed.
 
   Definition distributed_sat :=
-    graph_sat forward claim.interp_conj (fun n => can_claim_conj R_senders (graph_prog n)) (safe_output R_senders).
+    graph_sat claim.interp combines.
 
   Definition distributed_step :=
     graph_step forward (fun n => step R_senders (graph_prog n) (node_source n)).
@@ -258,22 +302,23 @@ Section Distributed.
   Lemma distributed_sat_sound loc P t gs :
     star distributed_step (init_graph_state (fun _ => init)) t gs ->
     safe_output R_senders input_source (flat_map inputs_of t) ->
-    distributed_sat (flat_map inputs_of t) loc P ->
-    eventually (will_step distributed_step (safe_output R_senders input_source)) (fun '(gs', t') => claim.interp_conj loc P (outputs_at gs' t' loc)) (gs, t).
+    distributed_sat (flat_map inputs_of t) (loc, P) ->
+    eventually (will_step distributed_step (safe_output R_senders input_source)) (fun '(gs', t') => claim.interp loc P (outputs_at gs' t' loc)) (gs, t).
   Proof.
-    intros. eapply graph_sat_sound; try eassumption.
+    intros. eapply graph_sat_sound with (npred_transf := fun n => can_claim R_senders (graph_prog n)); try eassumption.
     - intros n s m. eexists. apply input_step.
-    - apply claim.interp_conj_mono.
     - intros n. apply safe_output_mono.
     - intros n. split; intros; contradiction.
+    - intros. eapply claim.interp_mono; eassumption.
     - intros. eapply safe_preserved; try eassumption.
       intros. apply node_sends_concl_rels. assumption.
     - intros. eapply eventually_will_step_weaken_allowed.
-      + eapply can_claim_conj_sound; try eassumption.
+      + eapply can_claim_sound; try eassumption.
         * apply Hmrv.
         * eapply allowed_of_safe_inputs; eassumption.
       + apply allowed_of_safe_inputs.
-    - intros. cbv beta in *. eapply can_claim_conj_mono_inc; try eassumption.
+    - intros * Hcomb ojs Hsafe Hclaims. eapply can_claim_of_combines; eassumption.
+    - intros. cbv beta in *. eapply can_claim_mono_inc; try eassumption.
       eapply allowed_of_safe_inputs; eassumption.
   Qed.
 
@@ -281,25 +326,25 @@ Section Distributed.
   Lemma distributed_sat_complete t gs loc P :
     star distributed_step (init_graph_state (fun _ => init)) t gs ->
     safe_output R_senders input_source (flat_map inputs_of t) ->
-    claim.interp_conj loc P (outputs_at gs t loc) ->
-    distributed_sat (flat_map inputs_of t) loc P.
+    claim.interp loc P (outputs_at gs t loc) ->
+    distributed_sat (flat_map inputs_of t) (loc, P).
   Proof.
-    intros. eapply graph_sat_complete; try eassumption.
-    - apply claim.interp_conj_mono.
+    intros. eapply graph_sat_complete with (npred_transf := fun n => can_claim R_senders (graph_prog n)); try eassumption.
     - intros n. apply safe_output_mono.
     - intros n. split; intros; contradiction.
+    - intros. eapply claim.interp_mono; eassumption.
     - intros. cbv beta in *. eapply safe_preserved; try eassumption.
       intros. apply node_sends_concl_rels. assumption.
-    - intros. cbv beta in *. eapply can_claim_conj_complete; try eassumption.
+    - intros. cbv beta in *. eapply can_claim_complete; try eassumption.
       + apply Hmrv.
       + eapply allowed_of_safe_inputs; eassumption.
-    - intros. apply can_claim_conj_decomposes; assumption.
-    - intros. cbv beta in *. eapply can_claim_conj_mono_inc; try eassumption.
+    - intros. apply combines_of_can_claim; assumption.
+    - intros. cbv beta in *. eapply can_claim_mono_inc; try eassumption.
       eapply allowed_of_safe_inputs; eassumption.
   Qed.
 
   Definition distributed_output_sat :=
-    output_sat forward claim.interp_conj (fun n => can_claim_conj R_senders (graph_prog n)) (safe_output R_senders).
+    output_sat forward claim.interp (safe_output R_senders) combines.
 
   Lemma distributed_output_sat_sound t gs f :
     star distributed_step (init_graph_state (fun _ => init)) t gs ->
@@ -310,19 +355,20 @@ Section Distributed.
       (gs, t).
   Proof.
     intros. eapply eventually_weaken.
-    - eapply output_sat_sound; try eassumption.
+    - eapply output_sat_sound with (npred_transf := fun n => can_claim R_senders (graph_prog n)); try eassumption.
       + intros n s m. eexists. apply input_step.
-      + apply claim.interp_conj_mono.
       + intros n. apply safe_output_mono.
       + intros n. split; intros; contradiction.
+      + intros. eapply claim.interp_mono; eassumption.
       + intros. eapply safe_preserved; try eassumption.
         intros. apply node_sends_concl_rels. assumption.
       + intros. eapply eventually_will_step_weaken_allowed.
-        * eapply can_claim_conj_sound; try eassumption.
+        * eapply can_claim_sound; try eassumption.
           -- apply Hmrv.
           -- eapply allowed_of_safe_inputs; eassumption.
         * apply allowed_of_safe_inputs.
-      + intros. cbv beta in *. eapply can_claim_conj_mono_inc; try eassumption.
+      + intros * Hcomb ojs Hsafe Hclaims. eapply can_claim_of_combines; eassumption.
+      + intros. cbv beta in *. eapply can_claim_mono_inc; try eassumption.
         eapply allowed_of_safe_inputs; eassumption.
     - intros [gs' t'] (outs' & Hk & Hperm). eapply knows_fact_perm; eassumption.
   Qed.
@@ -333,17 +379,17 @@ Section Distributed.
     knows_fact R_senders (flat_map outputs_of t) f ->
     distributed_output_sat (flat_map inputs_of t) (fun outs => knows_fact R_senders outs f).
   Proof.
-    intros. eapply output_sat_complete; try eassumption.
-    - apply claim.interp_conj_mono.
+    intros. eapply output_sat_complete with (npred_transf := fun n => can_claim R_senders (graph_prog n)); try eassumption.
     - intros n. apply safe_output_mono.
     - intros n. split; intros; contradiction.
+    - intros. eapply claim.interp_mono; eassumption.
     - intros. cbv beta in *. eapply safe_preserved; try eassumption.
       intros. apply node_sends_concl_rels. assumption.
-    - intros. cbv beta in *. eapply can_claim_conj_complete; try eassumption.
+    - intros. cbv beta in *. eapply can_claim_complete; try eassumption.
       + apply Hmrv.
       + eapply allowed_of_safe_inputs; eassumption.
-    - intros. apply can_claim_conj_decomposes; assumption.
-    - intros. cbv beta in *. eapply can_claim_conj_mono_inc; try eassumption.
+    - intros. apply combines_of_can_claim; assumption.
+    - intros. cbv beta in *. eapply can_claim_mono_inc; try eassumption.
       eapply allowed_of_safe_inputs; eassumption.
     - split.
       + intros x y Hx Hperm. eapply knows_fact_perm; eassumption.
