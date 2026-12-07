@@ -1416,8 +1416,19 @@ Module program.
         In nr p.(rules) ->
         meta_rule.valid_for mr nr.
 
+    Definition no_conflict (p : program) (Q : fact -> Prop) :=
+      (forall nf, Q (fact.normal nf) -> ~ In (normal_fact.rel nf) (meta_concl_rels p)) /\
+        (forall mf, Q (fact.meta mf) -> ~ In (meta_fact.rel mf) (normal_concl_rels p)).
+
+    Definition disj_concls (p : program) (Q : fact -> Prop) :=
+      (forall f, Q f -> ~In (fact.rel f) (concl_rels p)).
+
+    Lemma disj_concls_no_conflict :
+      disj_concls p Q ->
+      no_conflict p Q.
+
     Definition good_input_set (p : program) (Q : fact -> Prop) :=
-      (forall f, Q f -> ~ In (fact.rel f) (concl_rels p)) /\ fact.set_doesnt_lie Q.
+      no_conflict p Q /\ fact.set_doesnt_lie Q.
 
     Lemma good_input_set_ext p Q1 Q2 :
       good_input_set p Q1 ->
@@ -1605,9 +1616,10 @@ Module program.
         + apply pftree.leaf. assumption.
         + invert H'; [assumption|].
           exfalso. apply interp_step_concl_relname_in in H0.
-          eapply Hdisj; [exact HQ|].
-          cbv [fact.rel meta_fact.rel] in *. cbv [fact_pattern.matches] in Hmatch. fwd.
-          congruence.
+          eapply Hdisj; [exact HQ| |].
+          -- Search mf. admit.
+          -- cbv [fact.rel meta_fact.rel] in *. cbv [fact_pattern.matches] in Hmatch. fwd.
+             congruence.
       - invert H. rewrite Forall_forall in H0, H1.
         eapply meta_rules_valid_step; try eassumption.
         + rewrite Forall_forall. intros mhyp Hin.
