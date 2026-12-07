@@ -232,7 +232,7 @@ Section Blocks.
     program.good_input_set p blocks_prog.inp_holds.
   Proof.
     intros Hconcl. split; [|exact inp_holds_doesnt_lie].
-    intros f Hf Hin. rewrite Forall_forall in Hconcl. apply Hconcl in Hin.
+    apply program.disj_concls_no_conflict. intros f Hf Hin. rewrite Forall_forall in Hconcl. apply Hconcl in Hin.
     cbv [blocks_prog.inp_holds] in Hf. destruct (fact.rel f); simpl in *; contradiction.
   Qed.
 
@@ -244,7 +244,7 @@ Section Blocks.
       (fun f => exists r, In (r, fact.rel f) ctx /\ result.contains r f).
   Proof.
     intros Hctx Hnd Hconcl. rewrite Forall_forall in Hctx, Hconcl. split.
-    - intros f Hf Hin. fwd. rewrite concl_rels_map_program in Hin. apply in_map_iff in Hin. fwd.
+    - apply program.disj_concls_no_conflict. intros f Hf Hin. fwd. rewrite concl_rels_map_program in Hin. apply in_map_iff in Hin. fwd.
       apply Hconcl in Hinp1. destruct x; [|contradiction]. simpl in Hinp0.
       apply in_snd, Hctx in Hfp0. rewrite <- Hinp0 in Hfp0. simpl in Hfp0. lia.
     - cbv [fact.set_doesnt_lie]. intros mf Hmf. fwd.

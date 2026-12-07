@@ -1167,24 +1167,43 @@ Module program.
     Definition normal_concl_rels (p : program) :=
       flat_map rule.concl_rels p.(rules).
 
+    Definition meta_concl_rels (p : program) :=
+      flat_map meta_rule.concl_rels p.(meta_rules).
+
     Definition concl_rels (p : program) :=
-      normal_concl_rels p ++ flat_map meta_rule.concl_rels p.(meta_rules).
+      normal_concl_rels p ++ meta_concl_rels p.
 
     Lemma interp_step_concl_relname_in p f hyps :
       interp_step p f hyps ->
       In (fact.rel f) (concl_rels p).
     Proof.
-      cbv [concl_rels normal_concl_rels]. invert 1; fwd; simpl; apply in_or_app.
+      cbv [concl_rels normal_concl_rels meta_concl_rels]. invert 1; fwd; simpl; apply in_or_app.
       - left. apply in_flat_map. eauto using rule.interp_concl_relname_in.
       - right. apply in_flat_map. eauto using meta_rule.interp_concl_relname_in.
     Qed.
     #[local] Hint Resolve interp_step_concl_relname_in : core.
 
+    Lemma interp_step_normal_concl_relname_in p nf hyps :
+      interp_step p (fact.normal nf) hyps ->
+      In nf.(normal_fact.rel) (normal_concl_rels p).
+    Proof.
+      cbv [normal_concl_rels]. invert 1. fwd. apply in_flat_map.
+      eauto using rule.interp_concl_relname_in.
+    Qed.
+
+    Lemma interp_step_meta_concl_relname_in p mf hyps :
+      interp_step p (fact.meta mf) hyps ->
+      In (meta_fact.rel mf) (meta_concl_rels p).
+    Proof.
+      cbv [meta_concl_rels]. invert 1. fwd. apply in_flat_map.
+      eauto using meta_rule.interp_concl_relname_in.
+    Qed.
+
     Definition all_rels (p : program) := concl_rels p ++ hyp_rels p.
 
     Ltac in_rel_list :=
       intros;
-      cbv [all_rels concl_rels normal_concl_rels hyp_rels];
+      cbv [all_rels concl_rels normal_concl_rels meta_concl_rels hyp_rels];
       rewrite ?in_app_iff, !in_flat_map;
       eauto 6.
 
@@ -1221,7 +1240,12 @@ Module program.
     Lemma normal_concl_rel_concl p x :
       In x (normal_concl_rels p) ->
       In x (concl_rels p).
-    Proof. cbv [concl_rels normal_concl_rels]. intros. apply in_or_app. auto. Qed.
+    Proof. cbv [concl_rels normal_concl_rels meta_concl_rels]. intros. apply in_or_app. auto. Qed.
+
+    Lemma meta_concl_rel_concl p x :
+      In x (meta_concl_rels p) ->
+      In x (concl_rels p).
+    Proof. cbv [concl_rels]. intros. apply in_or_app. auto. Qed.
 
     Lemma concl_rel_all p x :
       In x (concl_rels p) ->
@@ -1273,7 +1297,7 @@ Module program.
     Lemma concl_rels_union p1 p2 :
       Permutation (concl_rels (union p1 p2)) (concl_rels p1 ++ concl_rels p2).
     Proof.
-      cbv [concl_rels normal_concl_rels union]. simpl. rewrite !flat_map_app, <- !app_assoc.
+      cbv [concl_rels normal_concl_rels meta_concl_rels union]. simpl. rewrite !flat_map_app, <- !app_assoc.
       apply Permutation_app_head. apply Permutation_app_swap_app.
     Qed.
 
@@ -1391,10 +1415,10 @@ Module program.
     Proof.
       intros H. cbv [stratified meta_indep]. ssplit.
       - eapply disjoint_lists_incl; [eassumption| |]; cbv [all_rels]; auto with incl.
-      - eapply disjoint_lists_incl; [eassumption| |]; cbv [all_rels concl_rels normal_concl_rels];
+      - eapply disjoint_lists_incl; [eassumption| |]; cbv [all_rels concl_rels normal_concl_rels meta_concl_rels];
           auto with incl.
       - apply disjoint_lists_comm in H.
-        eapply disjoint_lists_incl; [eassumption| |]; cbv [all_rels concl_rels normal_concl_rels];
+        eapply disjoint_lists_incl; [eassumption| |]; cbv [all_rels concl_rels normal_concl_rels meta_concl_rels];
           auto with incl.
     Qed.
 
@@ -1423,9 +1447,13 @@ Module program.
     Definition disj_concls (p : program) (Q : fact -> Prop) :=
       (forall f, Q f -> ~In (fact.rel f) (concl_rels p)).
 
-    Lemma disj_concls_no_conflict :
+    Lemma disj_concls_no_conflict p Q :
       disj_concls p Q ->
       no_conflict p Q.
+    Proof.
+      intros H. split; intros f Hf Hin; eapply H;
+        eauto using normal_concl_rel_concl, meta_concl_rel_concl.
+    Qed.
 
     Definition good_input_set (p : program) (Q : fact -> Prop) :=
       no_conflict p Q /\ fact.set_doesnt_lie Q.
@@ -1435,9 +1463,10 @@ Module program.
       (forall f, Q1 f <-> Q2 f) ->
       good_input_set p Q2.
     Proof.
-      cbv [good_input_set fact.set_doesnt_lie meta_fact.consistent_with fact.normal_subset].
-      intros [Hconcl Hlie] Hext. split.
-      - intros f Hf. rewrite <- Hext in Hf. eauto.
+      cbv [good_input_set no_conflict fact.set_doesnt_lie meta_fact.consistent_with fact.normal_subset].
+      intros [[Hnormal Hmeta] Hlie] Hext. ssplit.
+      - intros nf Hf. rewrite <- Hext in Hf. eauto.
+      - intros mf Hf. rewrite <- Hext in Hf. eauto.
       - intros mf Hmf nf Hmatch. rewrite <- Hext in *. eauto.
     Qed.
 
@@ -1445,7 +1474,7 @@ Module program.
       forall Q, good_input_set p Q -> fact.set_doesnt_lie (interp p Q).
 
     Lemma one_step_derives_iff p Q mr mhyps pat nf :
-      (forall f, Q f -> ~ In (fact.rel f) (concl_rels p)) ->
+      no_conflict p Q ->
       meta_rules_valid p ->
       In mr p.(meta_rules) ->
       meta_rule.pattern_interp mr pat (map meta_fact.pattern mhyps) ->
@@ -1474,8 +1503,8 @@ Module program.
       - invert H.
         + exfalso. apply meta_rule.pattern_interp_concl_relname_in in Hpat.
           cbv [fact_pattern.matches] in Hmatch. fwd. simp.
-          eapply Hinp; [eassumption|]. simpl.
-          cbv [concl_rels normal_concl_rels]. apply in_or_app. right. apply in_flat_map. eauto.
+          eapply (proj1 Hinp); [eassumption|].
+          cbv [meta_concl_rels]. apply in_flat_map. eauto.
         + invert H0. rewrite Exists_exists in H2. fwd.
           specialize (Hvalid _ _ Hmr H2p0 _ _ _ _ Hpat H2p1 Hmatch).
           cbv [rule.one_step_derives]. eexists.
@@ -1491,7 +1520,7 @@ Module program.
     Qed.
 
     Lemma meta_rules_valid_step p Q mf mhyps :
-      (forall f, Q f -> ~ In (fact.rel f) (concl_rels p)) ->
+      no_conflict p Q ->
       meta_rules_valid p ->
       Exists (fun mr => meta_rule.interp p.(rules) mr mf mhyps) p.(meta_rules) ->
       Forall (fun mhyp => meta_fact.consistent_with mhyp (fact.normal_subset (interp p Q))) mhyps ->
@@ -1538,9 +1567,25 @@ Module program.
         + eapply Hagree; eassumption.
     Qed.
 
+    Lemma input_derived_agree p Q mf1 mf2 hyps :
+      good_input_set p Q ->
+      Q (fact.meta mf1) ->
+      interp_step p (fact.meta mf2) hyps ->
+      meta_fact.agree mf1 mf2.
+    Proof.
+      intros [[Hnormal Hmeta] Hlie] Hmf1 Hmf2 nf Hm1 Hm2.
+      rewrite (Hlie _ Hmf1 nf Hm1).
+      pose proof Hmf2 as Hrel. apply interp_step_meta_concl_relname_in in Hrel.
+      invert Hmf2. apply Exists_exists in H0. destruct H0 as (mr & _ & _ & Hset).
+      rewrite Hset by assumption. cbv [fact_pattern.matches meta_fact.rel] in *. fwd.
+      split; intros H; exfalso.
+      - eapply Hnormal; [exact H|]. rewrite <- Hm2p0. assumption.
+      - cbv [rule.one_step_derives] in H. fwd. eapply Hmeta; [exact Hmf1|]. rewrite Hm1p0.
+        eauto using rule_normal_concl_rel_in, rule.interp_concl_relname_in.
+    Qed.
+
   Lemma meta_facts_consistent' p Q f1 f2 :
-      (forall f, Q f -> ~ In (fact.rel f) (concl_rels p)) ->
-      (forall mf1 mf2, Q (fact.meta mf1) -> Q (fact.meta mf2) -> meta_fact.agree mf1 mf2) ->
+      good_input_set p Q ->
       meta_rules_valid p ->
       interp p Q f1 ->
       interp p Q f2 ->
@@ -1549,7 +1594,7 @@ Module program.
       | _, _ => True
       end.
     Proof.
-      intros Hinp Hinp2 Hvalid Hf1 Hf2.
+      intros Hgood Hvalid Hf1 Hf2.
       eapply pftree.pairwise_ind with (x1 := f1) (x2 := f2).
       3,4: eassumption.
       - intros x1 x2. destruct x1, x2; simpl; try tauto.
@@ -1567,11 +1612,9 @@ Module program.
         pose proof Hm1 as Hr1. pose proof Hm2 as Hr2.
         cbv [fact_pattern.matches] in Hr1, Hr2. fwd.
         destruct Hx as [Hx|Hx]; destruct Hz as [Hz|Hz].
-        + exact (Hinp2 _ _ Hx Hz nf Hm1 Hm2).
-        + exfalso. fwd. apply interp_step_concl_relname_in in Hzp0.
-          eapply Hinp; [eassumption|]. cbv [fact.rel meta_fact.rel] in *. congruence.
-        + exfalso. fwd. apply interp_step_concl_relname_in in Hxp0.
-          eapply Hinp; [eassumption|]. cbv [fact.rel meta_fact.rel] in *. congruence.
+        + exact (fact.set_doesnt_lie_agree _ _ _ (proj2 Hgood) Hx Hz nf Hm1 Hm2).
+        + fwd. eapply input_derived_agree; eassumption.
+        + fwd. symmetry. eapply input_derived_agree; eassumption.
         + fwd. invert Hxp0. invert Hzp0.
           rewrite Exists_exists in H0, H1. fwd.
           assert (Hagree: forall mhyp1 mhyp2, In mhyp1 hyps -> In mhyp2 hyps0 ->
@@ -1590,8 +1633,7 @@ Module program.
     Qed.
 
     Lemma meta_facts_consistent p Q mf1 mf2 :
-      (forall f, Q f -> ~ In (fact.rel f) (concl_rels p)) ->
-      (forall mf1 mf2, Q (fact.meta mf1) -> Q (fact.meta mf2) -> meta_fact.agree mf1 mf2) ->
+      good_input_set p Q ->
       meta_rules_valid p ->
       interp p Q (fact.meta mf1) ->
       interp p Q (fact.meta mf2) ->
@@ -1604,10 +1646,7 @@ Module program.
       meta_rules_valid p ->
       honest p.
     Proof.
-      intros Hvalid Q [Hdisj Q_honest] mf Hderiv.
-      assert (HQagree: forall mf1 mf2,
-                 Q (fact.meta mf1) -> Q (fact.meta mf2) -> meta_fact.agree mf1 mf2).
-      { eauto using fact.set_doesnt_lie_agree. }
+      intros Hvalid Q Hgood mf Hderiv. pose proof Hgood as [[_ Hmeta] Q_honest].
       remember (fact.meta mf) as f eqn:Ef. revert mf Ef.
       induction Hderiv; intros mf Ef; subst.
       - pose proof H as HQ. apply Q_honest in H.
@@ -1615,13 +1654,11 @@ Module program.
         rewrite H by assumption. split; intros H'.
         + apply pftree.leaf. assumption.
         + invert H'; [assumption|].
-          exfalso. apply interp_step_concl_relname_in in H0.
-          eapply Hdisj; [exact HQ| |].
-          -- Search mf. admit.
-          -- cbv [fact.rel meta_fact.rel] in *. cbv [fact_pattern.matches] in Hmatch. fwd.
-             congruence.
+          exfalso. apply interp_step_normal_concl_relname_in in H0.
+          eapply Hmeta; [exact HQ|].
+          cbv [meta_fact.rel fact_pattern.matches] in *. fwd. congruence.
       - invert H. rewrite Forall_forall in H0, H1.
-        eapply meta_rules_valid_step; try eassumption.
+        eapply meta_rules_valid_step; try eassumption; [apply Hgood|..].
         + rewrite Forall_forall. intros mhyp Hin.
           apply (H1 (fact.meta mhyp)); auto using in_map.
         + intros mhyp mf' Hin Hd Hpat.
@@ -1663,8 +1700,6 @@ Module program.
       - eapply Forall_impl; [exact Hmhyps|]. apply valid_impl_honest; assumption.
       - intros mhyp mf' Hin Hmf' Hpat'. apply meta_fact.eq_of_agree; [assumption|].
         rewrite Forall_forall in Hmhyps. eapply meta_facts_consistent; eauto.
-        + apply HQ.
-        + intros. eapply fact.set_doesnt_lie_agree; [apply HQ|..]; eassumption.
     Qed.
 
     (* Lemma staged_program_prog_impl_with_no_meta_rules p1 p2 Q f : *)
