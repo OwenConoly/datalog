@@ -173,21 +173,21 @@ Section __.
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     claim_holds_at_node inputs (fact.meta mf) n ->
     fact_pattern.matches (meta_fact.pattern mf) nf ->
-    meta_fact.matches mf nf <-> claim_holds_at_node inputs (fact.normal nf) n.
+    fset.contains mf.(meta_fact.set) nf.(normal_fact.args) <->
+      claim_holds_at_node inputs (fact.normal nf) n.
   Proof.
     intros Hinps (hyps & Hstep & Hhyps) Hnf. invert Hstep.
     apply Exists_exists in H0. destruct H0 as (mr & Hmr & Hpat & Hset).
-    cbv [meta_fact.matches]. rewrite Hset by assumption. clear Hset. rewrite List.Forall_map in Hhyps.
+    rewrite Hset by assumption. clear Hset. rewrite List.Forall_map in Hhyps.
     assert (Hcons : Forall (fun mhyp => meta_fact.consistent_with mhyp
                        (fact.normal_subset (program.interp p (knows_fact graph_senders inputs)))) hyps0).
     { eapply Forall_impl; [exact Hhyps|]. intros mhyp Hmhyp.
       eapply program.valid_impl_honest; [exact Hmeta_rules | apply good_inputs; assumption | exact Hmhyp]. }
     cbv [rule.one_step_derives claim_holds_at_node]. split.
-    - intros (_ & hyps' & Hr & Himpl). exists hyps'. split.
+    - intros (hyps' & Hr & Himpl). exists hyps'. split.
       + constructor. assumption.
       + eapply Forall_impl; [exact Himpl|]. intros. eapply program.implied_by_mfs_sound; eassumption.
-    - intros (hyps' & Hstep & Hhyps'). invert Hstep. split; [assumption|].
-      exists hyps'. split; [assumption|].
+    - intros (hyps' & Hstep & Hhyps'). invert Hstep. exists hyps'. split; [assumption|].
       apply Exists_exists in H0. destruct H0 as (r & Hr & Hri).
       pose proof (Hmeta_rules mr r (Hlayout_meta_incl _ _ Hmr) (proj2 (Hlayout_normal r) ltac:(eauto))
                     _ _ _ _ Hpat Hri Hnf) as Hcov.
@@ -237,8 +237,8 @@ Section __.
         eapply claim_holds_at_node_pftree. rewrite <- H''.
         2: { apply Hfp0' with (s := node_source _). eassumption. }
         2: { simpl. assumption. }
-        cbv [meta_fact.matches]. simpl. split; [assumption|].
-        apply meta_fact.contains_to_canonical_set. split; [|assumption]. admit.
+        simpl. apply meta_fact.contains_to_canonical_set. split; [|assumption].
+        destruct Hnf. assumption.
       + invert H'.
         { simpl in H. cbv [knows_normal_fact] in H. rewrite Forall_forall in Hinps.
           specialize (Hinps _ H). simpl in Hinps. rewrite is_input_graph_senders in Hx.
@@ -256,19 +256,20 @@ Section __.
         apply Hfp0' in Hn0. simpl in Hn0. eapply H'' in Hn0.
         2: { simpl. eassumption. }
         eassert (claim_holds_at_node _ _ _) as H'.
-        2: { apply Hn0 in H'. cbv [meta_fact.matches] in H'. simpl in H'. fwd.
-             apply meta_fact.contains_to_canonical_set in H'p1. fwd. assumption. }
+        2: { apply Hn0 in H'. cbv [meta_fact.matches] in H'. simpl in H'.
+             apply meta_fact.contains_to_canonical_set in H'. fwd. assumption. }
         cbv [claim_holds_at_node]. eexists. split.
         { constructor. apply Exists_exists. eauto. }
         assumption.
   Qed.
 
   Lemma combines_at_src_sound inputs c src hyps :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
     combines_at_src (combines graph_prog is_input) (src, c) hyps ->
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
     claim_holds_at_source inputs c src.
   Proof.
-    intros H Hhyps. cbv [combines_at_src] in H. fwd. simpl.
+    intros Hinps H Hhyps. cbv [combines_at_src] in H. fwd. simpl.
     cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
     eapply Forall_impl.
     { apply Forall_and; [exact Hp1p1|]. eapply program.interp_step_hyp_relname_in. eassumption. }
