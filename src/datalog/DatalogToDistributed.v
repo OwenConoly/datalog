@@ -169,6 +169,12 @@ Section __.
     - intros mf (_ & _ & _ & Hcons). exact Hcons.
   Qed.
 
+  Lemma meta_claims_ok inputs mf nf n :
+    claim_holds_at_node inputs (fact.meta mf) n ->
+    fact_pattern.matches (meta_fact.pattern mf) nf ->
+    meta_fact.matches mf nf <-> claim_holds_at_node inputs (fact.normal nf) n.
+  Proof. Admitted.
+
   Lemma guaranteed_by_claims_sound hyps inputs f :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
@@ -208,8 +214,19 @@ Section __.
                rewrite Hnfp0. assumption. }
           destruct Hx as [Hx|[]]. discriminate. }
         invert H. apply Exists_exists in H2. fwd. apply Hlayout_normal in H2p0. fwd.
-        exists (node_source n0). split.
-        { admit. }
+        exists (node_source n0).
+        assert (Hn0: In (node_source n0) (graph_senders (meta_fact.rel m))).
+        { eapply Distributed.node_sends_concl_rels, program.rule_normal_concl_rel_in; [eassumption|].
+          destruct Hnf as [Hrel _]. cbv [meta_fact.rel]. rewrite Hrel.
+          eapply rule.interp_concl_relname_in. eassumption. }
+        split; [assumption|].
+        apply Hfp0' in Hn0. simpl in Hn0.
+  Admitted.
+
+                            In (normal_fact.args nf) (vals (node_source n0)) <->
+
+        split.
+        apply
     2: {  }
     { apply good_inputs. assumption. }
 
