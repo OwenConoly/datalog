@@ -151,13 +151,32 @@ Section __.
     - eexists. split; [|eassumption]. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
   Qed.
 
+  Lemma good_inputs inputs :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    program.good_input_set p (knows_fact graph_senders inputs).
+  Proof.
+    intros Hinputs. rewrite Forall_forall in Hinputs, Hp_good.
+    cbv [program.good_input_set program.no_conflict]. ssplit.
+    - intros nf Hnf Hin. apply Hinputs in Hnf. apply program.meta_concl_rel_concl, Hp_good in Hin.
+      simpl in Hnf. congruence.
+    - intros mf (num & (expected & Hexp & _) & _) Hin.
+      pose proof Hin as Hnot_input. apply program.normal_concl_rel_concl, Hp_good in Hnot_input.
+      cbv [program.normal_concl_rels] in Hin. apply in_flat_map in Hin. fwd.
+      apply Hlayout_normal in Hinp0. fwd.
+      eapply Forall2_In_l in Hexp.
+      2: { apply Distributed.node_sends_concl_rels. apply in_flat_map. eauto. }
+      fwd. apply Hinputs in Hexpp1. cbv [meta_fact.rel] in *. simpl in Hexpp1. congruence.
+    - intros mf (_ & _ & _ & Hcons). exact Hcons.
+  Qed.
+
   Lemma guaranteed_by_claims_sound hyps inputs f :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
     guaranteed_by_claims graph_prog is_input hyps f ->
     graph_senders (fact.rel f) <> [] ->
     pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
   Proof.
-    intros Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
+    intros Hinps Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
     { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
       eapply claim_holds_at_source_pftree. eassumption. }
     fwd. apply neq_nil_iff_exists_in in HR. fwd. pose proof HR as Hx.
@@ -174,11 +193,26 @@ Section __.
     cbv [claim_holds_at_node] in HR. fwd. invert HRp0. rename H0 into Hr. apply Exists_exists in Hr.
     destruct Hr as [r Hr]. fwd. apply Hlayout_meta_incl in Hrp0. eapply pftree.step. 2: eassumption.
     constructor. apply Exists_exists. eexists. split; [eassumption|].
-    eapply program.meta_rule_interp_of_consistent; try eassumption.
-    4: { apply List.Forall_map. eassumption. }
-    2: { cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. assumption. }
-    { admit. }
-    eapply meta_fact.consistent_with_ext; [eassumption|].
+    eapply program.meta_rule_interp_of_consistent; try eassumption. all: cycle -1.
+    - apply List.Forall_map. eassumption.
+    - apply good_inputs. eassumption.
+    - cbv [meta_rule.interp] in Hrp1. simpl in Hrp1. fwd. assumption.
+    - eapply meta_fact.consistent_with_ext; [exact Hfp1|]. clear Hfp1. simpl. intros nf Hnf.
+      cbv [fact.normal_subset]. split; intros H'.
+      + fwd. apply Hfp0' in H'p0. admit.
+      + invert H'.
+        { simpl in H. cbv [knows_normal_fact] in H. rewrite Forall_forall in Hinps.
+          specialize (Hinps _ H). simpl in Hinps. rewrite is_input_graph_senders in Hx.
+          2: { cbv [fact_pattern.matches] in Hnf. simpl in Hnf. fwd. simpl.
+               replace (fact_pattern.rel (meta_fact.pattern m)) with (meta_fact.rel m) in * by (destruct m; reflexivity).
+               rewrite Hnfp0. assumption. }
+          destruct Hx as [Hx|[]]. discriminate. }
+        invert H. apply Exists_exists in H2. fwd. apply Hlayout_normal in H2p0. fwd.
+        exists (node_source n0). split.
+        { admit. }
+    2: {  }
+    { apply good_inputs. assumption. }
+
       in HRp1.
     - admit.
     - assumption.

@@ -405,12 +405,9 @@ Module meta_fact.
 
     Lemma consistent_with_ext mf S1 S2 :
       consistent_with mf S1 ->
-      (forall nf, nf.(normal_fact.rel) = rel mf -> S1 nf <-> S2 nf) ->
+      (forall nf, fact_pattern.matches mf.(pattern) nf -> S1 nf <-> S2 nf) ->
       consistent_with mf S2.
-    Proof.
-      cbv [consistent_with]. intros H HS nf Hm. rewrite H by assumption. apply HS.
-      destruct Hm as (Hrel & _). cbv [rel]. congruence.
-    Qed.
+    Proof. cbv [consistent_with]. intros H HS nf Hm. rewrite H by assumption. auto. Qed.
 
     Lemma consistent_with_iff mf S1 S2 nf :
       consistent_with mf S1 ->
