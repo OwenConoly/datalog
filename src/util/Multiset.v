@@ -45,4 +45,4 @@ Module Mfset.
     Definition filter_map (f : A -> option B) : Mfset A -> Mfset B :=
       filter_map (fun '(x, Q) => option_map (fun y => (y, Q)) (f x)).
   End two.
-End Mfset. Abbreviation Mfset := Mfset.Mfset.
+End Mfset. Notation Mfset := Mfset.Mfset.

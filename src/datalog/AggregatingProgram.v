@@ -441,7 +441,7 @@ Proof.
             2: { eapply rule.interp_agg. eapply is_list_set_ext.
                  - apply is_list_set_map with (f := fun x => (x, x)).
                    2: eassumption.
-                   cbv [Finite.Injective]. invert 1. reflexivity.
+                   cbv [FinFun.Injective]. invert 1. reflexivity.
                  - simpl. intros [? ?]. instantiate (1 := fun '(_, _) => _). simpl.
                    reflexivity. }
             simpl. cbv [interp_agg]. rewrite map_map. simpl.
@@ -523,7 +523,7 @@ Proof.
          { intros v. rewrite in_map_iff. split.
            - intros Hv. exists (v, v). split; [reflexivity|]. apply Hvals. auto.
            - intros ((a, b) & <- & Hab). apply Hvals in Hab. fwd. assumption. }
-         apply Finite.Injective_map_NoDup_in; [|assumption].
+         apply FinFun.Injective_map_NoDup_in; [|assumption].
          intros (a, b) (c, d) Hab Hcd Heq. simpl in Heq. subst.
          apply Hvals in Hab, Hcd. fwd. reflexivity.
     + eapply pftree.step.

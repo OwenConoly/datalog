@@ -13,7 +13,7 @@ Module label.
     { rule : rule;
       var : exprvar;
       hyps : list normal_fact }.
-End label. Abbreviation label := label.label.
+End label. Notation label := label.label.
 
 Class existential_semantics {rel : relT} {exprvar : exprvarT} {fn : fnT} {aggregator : aggregatorT} {value : valueT} :=
   { null : label -> value }.
@@ -62,7 +62,7 @@ Module existential.
         Exists (fun mr => meta_rule_interp p.(program.rules) mr f hyps) p.(program.meta_rules) ->
         interp_step _ (fact.meta f) (map fact.meta hyps).
 
-    Abbreviation interp p := (pftree (interp_step p)).
+    Notation interp p := (pftree (interp_step p)).
 
     (*the universal reading of free conclusion variables over-approximates the existential one*)
     Lemma universal_of_rule_interp r nf hyps :
@@ -120,5 +120,5 @@ Module existential.
       interp p Q f <-> program.interp p Q f.
     Proof. intros. apply pftree.step_ext. auto using interp_step_bottomup. Qed.
   End __.
-  Abbreviation interp p := (pftree (interp_step p)).
+  Notation interp p := (pftree (interp_step p)).
 End existential.

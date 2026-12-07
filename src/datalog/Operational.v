@@ -18,7 +18,7 @@ Module op_source.
       | rule (r : rule)
       | input.
   End __.
-End op_source. Abbreviation op_source := op_source.op_source.
+End op_source. Notation op_source := op_source.op_source.
 
 Module op_message.
   Section __.
@@ -28,7 +28,7 @@ Module op_message.
       | normal (nf : normal_fact) (src : op_source)
       | done_with (pat : fact_pattern) (src : op_source).
   End __.
-End op_message. Abbreviation op_message := op_message.op_message.
+End op_message. Notation op_message := op_message.op_message.
 
 Section __.
   Context `{params : datalog_params}.

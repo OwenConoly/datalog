@@ -84,10 +84,10 @@ Section Distributed.
       rewrite Hget in Htup. invert Htup. apply inb_true_iff. exact E.
   Qed.
 
-  Abbreviation claim := (node.claim R_senders).
-  Abbreviation consistent := (node.consistent R_senders).
-  Local Abbreviation nstep := (fun n => node.step R_senders (prog_at n) (node_source n)).
-  Local Abbreviation nallowed := (node.allowed_inputs R_senders).
+  Notation claim := (node.claim R_senders).
+  Notation consistent := (node.consistent R_senders).
+  Local Notation nstep := (fun n => node.step R_senders (prog_at n) (node_source n)).
+  Local Notation nallowed := (node.allowed_inputs R_senders).
 
   Hint Immediate message.equiv_Equivalence : core.
   Hint Resolve node.expects_num_facts_incl Existsn_ge_submultiset Existsn_le_submultiset submultiset_incl incl_def : core.
@@ -150,7 +150,7 @@ Section Distributed.
   Qed.
 
   (* the claim's per-sender expected counts (absent senders count 0) *)
-  Local Abbreviation count_at pat ems := (fun_of_lists 0 (R_senders pat.(fact_pattern.rel)) ems).
+  Local Notation count_at pat ems := (fun_of_lists 0 (R_senders pat.(fact_pattern.rel)) ems).
 
   Lemma sum_count_at pat ems (partition : node_map) :
     length (R_senders pat.(fact_pattern.rel)) = length ems ->

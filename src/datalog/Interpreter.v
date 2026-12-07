@@ -749,7 +749,7 @@ Section __.
          fact_pattern.args := value_pattern.any :: value_pattern.any :: map value_pattern.exactly args |}
       (map (fun '(i, x) => i :: x :: args) vals)) as Hkeys.
     specialize' Hkeys.
-    { apply Finite.Injective_map_NoDup; [|assumption]. intros (?, ?) (?, ?). congruence. }
+    { apply FinFun.Injective_map_NoDup; [|assumption]. intros (?, ?) (?, ?). congruence. }
     specialize' Hkeys.
     { apply Forall_forall. intros k Hk. apply in_map_iff in Hk. destruct Hk as ((i, x) & <- & _).
       repeat constructor. apply value_pattern.matches_map_exactly. }

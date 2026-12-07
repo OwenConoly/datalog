@@ -29,10 +29,10 @@ Section __.
   Context (Hinputs : outputs_ok_from is_input graph_prog input_source inputs).
   Context (Hinputs_rel : Forall (fun m => is_input (message.rel m) = true) inputs).
 
-  Local Abbreviation graph_senders := (Distributed.R_senders graph_prog is_input).
-  Local Abbreviation comp_step := (Operational.comp_step is_input p).
-  Local Abbreviation distributed_step := (Distributed.distributed_step graph_prog is_input).
-  Local Abbreviation initial_graph_state_with := (Distributed.initial_graph_state_with graph_prog).
+  Local Notation graph_senders := (Distributed.R_senders graph_prog is_input).
+  Local Notation comp_step := (Operational.comp_step is_input p).
+  Local Notation distributed_step := (Distributed.distributed_step graph_prog is_input).
+  Local Notation initial_graph_state_with := (Distributed.initial_graph_state_with graph_prog).
 
   Lemma op_inputs_good : good_input_facts is_input (map op_input_of_input inputs).
   Proof.

@@ -22,7 +22,7 @@ Module action_label.
       | normal (nf : normal_fact)
       | done_with (pattern : fact_pattern).
   End __.
-End action_label. Abbreviation action_label := action_label.action_label.
+End action_label. Notation action_label := action_label.action_label.
 
 Module message.
   Section __.
@@ -101,7 +101,7 @@ Module message.
       - intros f1 f2 f3. destruct f1, f2, f3; simpl; intros; fwd; auto || congruence.
     Qed.
   End __.
-End message. Abbreviation message := message.message.
+End message. Notation message := message.message.
 
 Module state.
   Section __.
@@ -115,7 +115,7 @@ Module state.
       {| known := inps ++ s.(known);
         sent := s.(sent) |}.
   End __.
-End state. Abbreviation state := state.state.
+End state. Notation state := state.state.
 
 Section __.
   Context `{params : datalog_params} {sender_label : sender_labelT}.
@@ -177,7 +177,7 @@ Section __.
           saturated ns pat
     end.
 
-  Local Abbreviation IO_event := (Smallstep.IO_event action_label message).
+  Local Notation IO_event := (Smallstep.IO_event action_label message).
 
   Inductive step : state -> IO_event -> state -> Prop :=
   | deduce_step ns output :
@@ -211,7 +211,7 @@ Section __.
     consistently_incl message.equiv claim consistent s1.(state.known) s2.(state.known) /\
       incl_mod message.equiv s1.(state.sent) s2.(state.sent).
 
-  Local Abbreviation will_step := (will_step step allowed_inputs).
+  Local Notation will_step := (will_step step allowed_inputs).
 
   (*every done-message this node has sent could still be deduced now*)
   Definition sent_dones_ok (s : state) : Prop :=

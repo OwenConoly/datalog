@@ -15,19 +15,19 @@ Import ListNotations.
 Open Scope bool_scope.
 
 Definition relT := Type. Existing Class relT.
-Abbreviation rel := (_ : relT).
+Notation rel := (_ : relT).
 
 Definition exprvarT := Type. Existing Class exprvarT.
-Abbreviation exprvar := (_ : exprvarT).
+Notation exprvar := (_ : exprvarT).
 
 Definition fnT := Type. Existing Class fnT.
-Abbreviation fn := (_ : fnT).
+Notation fn := (_ : fnT).
 
 Definition aggregatorT := Type. Existing Class aggregatorT.
-Abbreviation aggregator := (_ : aggregatorT).
+Notation aggregator := (_ : aggregatorT).
 
 Definition valueT := Type. Existing Class valueT.
-Abbreviation value := (_ : valueT).
+Notation value := (_ : valueT).
 
 Class datalog_semantics {_fn : fnT} {_aggregator: aggregatorT} {_value : valueT} : Type :=
   {
@@ -184,7 +184,7 @@ Module expr.
         destruct (forallb2 eqb args args0); congruence.
     Qed.
   End __.
-End expr. Abbreviation expr := expr.expr.
+End expr. Notation expr := expr.expr.
 #[export] Hint Constructors expr.interp : core.
 #[export] Register Scheme expr.eqb as beq for expr.expr.
 
@@ -195,8 +195,8 @@ Module normal_fact.
   Arguments mk {_ _} _ _.
   Scheme Boolean Equality for normal_fact.
   (*i don't actually want this to be global; i'd prefer to instead export it along with normal_fact.  but the Import/Export commands aren't granular enough for me to do that.*)
-  #[global] Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@normal_fact _ _) :: prev ().
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
+  Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@normal_fact _ _) :: prev ().
+  Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
 
   Section __.
     Context `{params : datalog_params}.
@@ -211,7 +211,10 @@ Module normal_fact.
     Definition with_only_inputs (f : normal_fact (value := value)) :=
       {| rel := f.(rel); args := query.inputs f.(rel) f.(args) |}.
   End __.
-End normal_fact. Abbreviation normal_fact := normal_fact.normal_fact.
+End normal_fact. Notation normal_fact := normal_fact.normal_fact.
+(* Rocq 9.1's [Ltac2 Set] has no [#[global]]: it only takes effect where its module is imported, so each one is repeated here. *)
+Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@normal_fact.normal_fact _ _) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(normal_fact.rel) :: reference:(normal_fact.args) :: prev ().
 #[export] Hint Unfold normal_fact.rel normal_fact.args : core.
 
 Module value_pattern.
@@ -276,7 +279,7 @@ Module value_pattern.
     #[global] Instance eqb_ok : Eqb_ok eqb.
     Proof. eqb_ok. Qed.
 End __.
-End value_pattern. Abbreviation value_pattern := value_pattern.value_pattern.
+End value_pattern. Notation value_pattern := value_pattern.value_pattern.
 #[export] Hint Unfold value_pattern.matches : core.
 #[export] Hint Resolve value_pattern.matches_map_exactly : core.
 #[export] Register Scheme value_pattern.eqb as beq for value_pattern.value_pattern.
@@ -286,8 +289,8 @@ Module fact_pattern.
     { rel : relt;
       args : list value_pattern }.
   Scheme Boolean Equality for fact_pattern.
-  #[global] Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@fact_pattern _ _) :: prev ().
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
+  Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@fact_pattern _ _) :: prev ().
+  Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
 
   Section __.
     Context `{params : datalog_params}.
@@ -315,7 +318,9 @@ Module fact_pattern.
     #[global] Instance eqb_ok : Eqb_ok eqb.
     Proof. eqb_ok. Qed.
   End __.
-End fact_pattern. Abbreviation fact_pattern := fact_pattern.fact_pattern.
+End fact_pattern. Notation fact_pattern := fact_pattern.fact_pattern.
+Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@fact_pattern.fact_pattern _ _) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(fact_pattern.rel) :: reference:(fact_pattern.args) :: prev ().
 
 Module meta_fact.
   Section __.
@@ -331,8 +336,8 @@ Module meta_fact.
         set : fset (list value);
         _pf : canonicalb pattern.(fact_pattern.args) set = true }.
   End __.
-  #[global] Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@meta_fact _ _ _ _) :: prev ().
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(pattern) :: reference:(set) :: prev ().
+  Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@meta_fact _ _ _ _) :: prev ().
+  Ltac2 Set to_cbn as prev := fun _ => reference:(pattern) :: reference:(set) :: prev ().
 
   Section __.
     Context `{params : datalog_params}.
@@ -480,8 +485,11 @@ Module meta_fact.
         rewrite <- Hpat in Hc. contradiction.
     Qed.
   End __.
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(mk) :: prev ().
-End meta_fact. Abbreviation meta_fact := meta_fact.meta_fact.
+  Ltac2 Set to_cbn as prev := fun _ => reference:(mk) :: prev ().
+End meta_fact. Notation meta_fact := meta_fact.meta_fact.
+Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@meta_fact.meta_fact _ _ _ _) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(meta_fact.pattern) :: reference:(meta_fact.set) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(meta_fact.mk) :: prev ().
 #[local] Hint Resolve Forall2_impl : core.
 #[local] Hint Resolve Forall_impl : core.
 
@@ -490,8 +498,8 @@ Module clause.
     { rel : relt;
       args : list expr }.
   Scheme Boolean Equality for clause.
-  #[global] Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@clause _ _ _) :: prev ().
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
+  Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@clause _ _ _) :: prev ().
+  Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
 
   Section __.
     Context `{params : datalog_params}.
@@ -576,7 +584,9 @@ End __.
     #[global] Instance eqb_ok : Eqb_ok eqb.
     Proof. eqb_ok. Qed.
   End __.
-End clause. Abbreviation clause := clause.clause.
+End clause. Notation clause := clause.clause.
+Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@clause.clause _ _ _) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(clause.rel) :: reference:(clause.args) :: prev ().
 #[export] Hint Unfold clause.rel clause.args : core.
 #[export] Register Scheme clause.eqb as beq for clause.clause.
 
@@ -618,7 +628,7 @@ Module expr_pattern.
     #[global] Instance eqb_ok : Eqb_ok eqb.
     Proof. eqb_ok. Qed.
   End __.
-End expr_pattern. Abbreviation expr_pattern := expr_pattern.expr_pattern.
+End expr_pattern. Notation expr_pattern := expr_pattern.expr_pattern.
 #[export] Register Scheme expr_pattern.eqb as beq for expr_pattern.expr_pattern.
 
 Module clause_pattern.
@@ -626,8 +636,8 @@ Module clause_pattern.
     { rel : relt;
       args : list expr_pattern }.
   Scheme Boolean Equality for clause_pattern.
-  #[global] Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@clause_pattern _ _ _) :: prev ().
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
+  Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@clause_pattern _ _ _) :: prev ().
+  Ltac2 Set to_cbn as prev := fun _ => reference:(rel) :: reference:(args) :: prev ().
 
   Section __.
     Context `{params : datalog_params}.
@@ -652,7 +662,9 @@ Module clause_pattern.
     #[global] Instance eqb_ok : Eqb_ok eqb.
     Proof. eqb_ok. Qed.
   End __.
-End clause_pattern. Abbreviation clause_pattern := clause_pattern.clause_pattern.
+End clause_pattern. Notation clause_pattern := clause_pattern.clause_pattern.
+Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@clause_pattern.clause_pattern _ _ _) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(clause_pattern.rel) :: reference:(clause_pattern.args) :: prev ().
 
 Module fact.
   Section __.
@@ -756,7 +768,7 @@ Module fact.
     Qed.
 
   End __.
-End fact. Abbreviation fact := fact.fact.
+End fact. Notation fact := fact.fact.
 
 Module result.
   Section __.
@@ -801,7 +813,7 @@ Module result.
             cbv [fact_pattern.matches] in Hm. simpl in *. fwd. reflexivity.
     Qed.
   End __.
-End result. Abbreviation result := result.result.
+End result. Notation result := result.result.
 
 Module rule.
   Section __.
@@ -970,14 +982,14 @@ Module rule.
     #[global] Instance eqb_ok : Eqb_ok eqb.
     Proof. eqb_ok. Qed.
   End __.
-End rule. Abbreviation rule := rule.rule.
+End rule. Notation rule := rule.rule.
 
 Module meta_rule.
   Record meta_rule {relt : relT} {exprvar : exprvarT} {fn : fnT} := mk
     { concls : list clause_pattern;
       hyps : list clause_pattern }.
-  #[global] Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@meta_rule _ _ _) :: prev ().
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(concls) :: reference:(hyps) :: prev ().
+  Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@meta_rule _ _ _) :: prev ().
+  Ltac2 Set to_cbn as prev := fun _ => reference:(concls) :: reference:(hyps) :: prev ().
 
   Section __.
     Context `{params : datalog_params}.
@@ -1111,14 +1123,16 @@ Module meta_rule.
       | _ => False
       end.
   End __.
-End meta_rule. Abbreviation meta_rule := meta_rule.meta_rule.
+End meta_rule. Notation meta_rule := meta_rule.meta_rule.
+Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@meta_rule.meta_rule _ _ _) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(meta_rule.concls) :: reference:(meta_rule.hyps) :: prev ().
 
 Module program.
   Record program {relt : relT} {exprvar : exprvarT} {fn : fnT} {aggregator : aggregatorT} := mk
     { rules : list rule;
       meta_rules : list meta_rule }.
-  #[global] Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@program _ _ _ _) :: prev ().
-  #[global] Ltac2 Set to_cbn as prev := fun _ => reference:(rules) :: reference:(meta_rules) :: prev ().
+  Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@program _ _ _ _) :: prev ().
+  Ltac2 Set to_cbn as prev := fun _ => reference:(rules) :: reference:(meta_rules) :: prev ().
 
   Section __.
     Context `{params : datalog_params}.
@@ -1132,7 +1146,7 @@ Module program.
         interp_step _ (fact.meta f) (map fact.meta hyps).
 
     (*making this an abbreviation allows directly using lemmas about pftree "without unfolding" interp *)
-    Abbreviation interp p := (pftree (interp_step p)).
+    Notation interp p := (pftree (interp_step p)).
 
     Lemma interp_step_strong p Q f hyps :
       interp_step p f hyps ->
@@ -1706,8 +1720,10 @@ Module program.
     (* Qed. *)
 
   End __.
-  #[export] Abbreviation interp p := (pftree (interp_step p)).
-End program. Export (notations) program. Abbreviation program := program.program.
+  Notation interp p := (pftree (interp_step p)).
+End program. Export (notations) program. Notation program := program.program.
+Ltac2 Set to_destruct as prev := fun _ => pattern_pred pat:(@program.program _ _ _ _) :: prev ().
+Ltac2 Set to_cbn as prev := fun _ => reference:(program.rules) :: reference:(program.meta_rules) :: prev ().
 
 #[export] Instance program_default `{relT} `{exprvarT} `{fnT} `{aggregatorT} : WithDefault program :=
   {| program.rules := []; program.meta_rules := [] |}.

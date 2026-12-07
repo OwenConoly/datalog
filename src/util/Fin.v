@@ -1,4 +1,4 @@
-From Stdlib Require Import PeanoNat Peano_dec Lia List Finite.
+From Stdlib Require Import PeanoNat Peano_dec Lia List FinFun.
 From coqutil Require Import Eqb Tactics.
 From Datalog Require Import Eqb Function.
 
@@ -82,4 +82,4 @@ Module fin.
         destr (Eqb.eqb x a); [ assumption | ].
         apply Hf. destruct Hx; [ congruence | assumption ].
   Qed.
-End fin. Export (hints) fin. Abbreviation fin := fin.fin.
+End fin. Export (hints) fin. Notation fin := fin.fin.

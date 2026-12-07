@@ -25,7 +25,7 @@ Module set_fact.
     | count_sent (num : nat).
 
   End __.
-End set_fact. Abbreviation set_fact := set_fact.set_fact.
+End set_fact. Notation set_fact := set_fact.set_fact.
 
 Module state.
   Section __.
@@ -38,7 +38,7 @@ Module state.
 
     Definition empty := {| received := []; known := []; sent := [] |}.
   End __.
-End state. Abbreviation state := state.state.
+End state. Notation state := state.state.
 
 Axiom of_nat : forall {x : valueT}, nat -> x.
 
@@ -82,7 +82,7 @@ Module set_query.
         interp _ (count_sent v) (set_fact.count_sent n).
 
   End __.
-End set_query. Abbreviation set_query := set_query.set_query.
+End set_query. Notation set_query := set_query.set_query.
 
 Module hyp_fact_key.
   Section __.
@@ -98,7 +98,7 @@ Module hyp_fact_key.
         f.(args) = select f.(mask) nf.(normal_fact.args).
 
   End __.
-End hyp_fact_key. Abbreviation hyp_fact_key := hyp_fact_key.hyp_fact_key.
+End hyp_fact_key. Notation hyp_fact_key := hyp_fact_key.hyp_fact_key.
 
 Module hyp_clause_key.
   Section __.
@@ -115,7 +115,7 @@ Module hyp_clause_key.
         Forall2 (expr.interp ctx) c.(args) k.(hyp_fact_key.args).
 
   End __.
-End hyp_clause_key. Abbreviation hyp_clause_key := hyp_clause_key.hyp_clause_key.
+End hyp_clause_key. Notation hyp_clause_key := hyp_clause_key.hyp_clause_key.
 
 Module hyp_fact.
   Section __.
@@ -157,7 +157,7 @@ Module hyp_fact.
       end.
 
   End __.
-End hyp_fact. Abbreviation hyp_fact := hyp_fact.hyp_fact.
+End hyp_fact. Notation hyp_fact := hyp_fact.hyp_fact.
 
 Module hyp_clause.
   Section __.
@@ -178,7 +178,7 @@ Module hyp_clause.
       hyp_clause_key.interp ctx c.(key) f.(hyp_fact.key) /\
         set_query.interp ctx c.(val_query) f.(hyp_fact.val_fact).
   End __.
-End hyp_clause. Abbreviation hyp_clause := hyp_clause.hyp_clause.
+End hyp_clause. Notation hyp_clause := hyp_clause.hyp_clause.
 
 Module rule.
   Section __.
@@ -216,7 +216,7 @@ Module rule.
         Exists (fun c => clause.interp ctx c nf) r.(concls) /\
           Forall2 (hyp_clause.interp ctx) r.(hyps) hyps'.
   End __.
-End rule. Abbreviation rule := rule.rule.
+End rule. Notation rule := rule.rule.
 
 Section step.
   Context `{params : datalog_params}.
@@ -299,11 +299,11 @@ Section compile.
 
   Definition lvar : Type := exprvar + nat.
 
-  Local Abbreviation lclause := (clause (relt := lrel) (exprvar := lvar)).
-  Local Abbreviation lhyp_clause := (hyp_clause (_rel := lrel) (_exprvar := lvar)).
-  Local Abbreviation lrule := (low_node.rule (_rel := lrel) (_exprvar := lvar)).
-  Local Abbreviation lnormal_fact := (normal_fact (relt := lrel)).
-  Local Abbreviation lhyp_fact := (hyp_fact (_rel := lrel)).
+  Local Notation lclause := (clause (relt := lrel) (exprvar := lvar)).
+  Local Notation lhyp_clause := (hyp_clause (_rel := lrel) (_exprvar := lvar)).
+  Local Notation lrule := (low_node.rule (_rel := lrel) (_exprvar := lvar)).
+  Local Notation lnormal_fact := (normal_fact (relt := lrel)).
+  Local Notation lhyp_fact := (hyp_fact (_rel := lrel)).
 
   Context {lcontext : map.map lvar value}.
 

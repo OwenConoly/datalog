@@ -34,6 +34,8 @@ Module pftree.
       clear -H0 self. induction H0; eauto.
     Qed.
     Register Scheme ind as ind_nodep for pftree.
+    (* Rocq < 9.2 ignores [Register Scheme] here and finds [induction]'s eliminator by name. *)
+    Definition pftree_ind := ind.
 
     Lemma invert P Q x :
       pftree P Q x ->
@@ -238,5 +240,5 @@ Module pftree.
       1,2: apply in_app_iff; auto.
     Qed.
   End __.
-End pftree. Abbreviation pftree := pftree.pftree.
+End pftree. Notation pftree := pftree.pftree.
 #[export] Hint Constructors pftree : core.

@@ -33,7 +33,7 @@ Module query_rel.
       | query R | response R => R
       end.
   End __.
-End query_rel. Abbreviation query_rel := query_rel.query_rel.
+End query_rel. Notation query_rel := query_rel.query_rel.
 
 Section Transform.
   (*set _exprvar := nat,
@@ -42,9 +42,9 @@ Section Transform.
   Context `{params : datalog_params (_exprvar := nat)} {query_sig : query.signature}.
   #[local] Instance nat_exprvar : exprvarT := nat.
 
-  Local Abbreviation rule' := (rule (_rel := query_rel)).
-  Local Abbreviation meta_rule' := (meta_rule (relt := query_rel)).
-  Local Abbreviation clause' := (clause (relt := query_rel) (exprvar := (exprvar + nat)%type)).
+  Local Notation rule' := (rule (_rel := query_rel)).
+  Local Notation meta_rule' := (meta_rule (relt := query_rel)).
+  Local Notation clause' := (clause (relt := query_rel) (exprvar := (exprvar + nat)%type)).
 
   (*if we get a message saying concls of r need to be computed, then send out messages
     saying premises of r need to be computed*)

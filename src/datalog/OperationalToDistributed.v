@@ -24,12 +24,12 @@ Section __.
   Context (graph_prog : prog_map).
   Context (Hgraph_good : Forall_map (fun _ np => Forall (fun R => is_input R = false) (program.concl_rels np)) graph_prog).
 
-  Local Abbreviation graph_senders := (Distributed.R_senders graph_prog is_input).
-  Local Abbreviation can_deduce_message := (Operational.can_deduce_message is_input p).
-  Local Abbreviation comp_step := (Operational.comp_step is_input p).
-  Local Abbreviation distributed_step := (Distributed.distributed_step graph_prog is_input).
-  Local Abbreviation initial_graph_state := (Distributed.initial_graph_state graph_prog).
-  Local Abbreviation initial_graph_state_with := (Distributed.initial_graph_state_with graph_prog).
+  Local Notation graph_senders := (Distributed.R_senders graph_prog is_input).
+  Local Notation can_deduce_message := (Operational.can_deduce_message is_input p).
+  Local Notation comp_step := (Operational.comp_step is_input p).
+  Local Notation distributed_step := (Distributed.distributed_step graph_prog is_input).
+  Local Notation initial_graph_state := (Distributed.initial_graph_state graph_prog).
+  Local Notation initial_graph_state_with := (Distributed.initial_graph_state_with graph_prog).
 
   Definition all_rules :=
     flat_map program.rules (values graph_prog).
@@ -116,7 +116,7 @@ Section __.
   Proof.
     constructor.
     - intros Hin. apply in_map_iff in Hin. fwd. discriminate.
-    - apply Finite.Injective_map_NoDup; [intros ? ? ?; congruence | apply Properties.map.keys_NoDup].
+    - apply FinFun.Injective_map_NoDup; [intros ? ? ?; congruence | apply Properties.map.keys_NoDup].
   Qed.
 
   Lemma all_outputs_eq gs :
@@ -673,7 +673,7 @@ Section __.
     {| graph_nodes := map_values' (fun _ => drain_gns) gs.(graph_nodes);
       graph_output_queue := gs.(graph_output_queue) |}.
 
-  Local Abbreviation nstep := (fun n => node.step graph_senders (Distributed.prog_at graph_prog n) (node_source n)).
+  Local Notation nstep := (fun n => node.step graph_senders (Distributed.prog_at graph_prog n) (node_source n)).
 
   Lemma eat_app inps1 inps2 gns : eat (inps1 ++ inps2) gns = eat inps1 (eat inps2 gns).
   Proof. cbv [eat state.add_to_known]. rewrite map_app, <- !app_assoc. reflexivity. Qed.

@@ -14,7 +14,7 @@ Existing Class lvarT.
 
 (*relations that are local to a block, "l" is for "local"*)
 Definition lrelT := Type. Existing Class lrelT.
-Abbreviation lrel := (_ : lrelT).
+Notation lrel := (_ : lrelT).
 #[global] Typeclasses Transparent lrelT.
 
 Module block_rel.
@@ -60,7 +60,7 @@ Module block_rel.
       | _, _ => False
       end.
   End __.
-End block_rel. Abbreviation block_rel := block_rel.block_rel.
+End block_rel. Notation block_rel := block_rel.block_rel.
 
 Module blocks_prog.
   Section __.
@@ -103,7 +103,7 @@ Module blocks_prog.
       wf ctx (Block ret p1) (Block ret p2).
   End __.
   Arguments blocks_prog {_ _ _ _} _.
-End blocks_prog. Abbreviation blocks_prog := blocks_prog.blocks_prog.
+End blocks_prog. Notation blocks_prog := blocks_prog.blocks_prog.
 
 Section Blocks.
   Context `{params : datalog_params}.

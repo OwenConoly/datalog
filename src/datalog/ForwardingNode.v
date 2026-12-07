@@ -77,24 +77,24 @@ Section __.
   Context (fts : forwarding_tables).
   Context (prog_at : node_id -> node_prog).
 
-  Local Abbreviation fgraph_node_state :=
+  Local Notation fgraph_node_state :=
     (graph_node_state (message * source) (fnode_label message label) (fnode_state node_state message)).
-  Local Abbreviation ngraph_node_state := (graph_node_state message label node_state).
+  Local Notation ngraph_node_state := (graph_node_state message label node_state).
 
   Context {fgraph_state : map.map node_id fgraph_node_state}.
   Context {fgraph_state_ok : map.ok fgraph_state}.
   Context {ngraph_state : map.map node_id ngraph_node_state}.
   Context {ngraph_state_ok : map.ok ngraph_state}.
 
-  Local Abbreviation flabel := (graph_label (message * source) (fnode_label message label)).
-  Local Abbreviation nlabel := (graph_label message label).
-  Local Abbreviation fnIO_event := (Smallstep.IO_event flabel message).
-  Local Abbreviation fIO_event := (Smallstep.IO_event flabel (message * source)).
-  Local Abbreviation nIO_event := (Smallstep.IO_event nlabel message).
-  Local Abbreviation pebble := (location * message)%type.
+  Local Notation flabel := (graph_label (message * source) (fnode_label message label)).
+  Local Notation nlabel := (graph_label message label).
+  Local Notation fnIO_event := (Smallstep.IO_event flabel message).
+  Local Notation fIO_event := (Smallstep.IO_event flabel (message * source)).
+  Local Notation nIO_event := (Smallstep.IO_event nlabel message).
+  Local Notation pebble := (location * message)%type.
 
-  Local Abbreviation fgstate := (graph_state (message * source) (fnode_label message label) (fnode_state node_state message)).
-  Local Abbreviation ngstate := (graph_state message label node_state).
+  Local Notation fgstate := (graph_state (message * source) (fnode_label message label) (fnode_state node_state message)).
+  Local Notation ngstate := (graph_state message label node_state).
 
   Definition nforwardb (s : source) d f := inb d (nforward s (message.rel f)).
 
@@ -315,7 +315,7 @@ Section __.
   Proof.
     apply NoDup_Permutation.
     - apply graph.edges_NoDup.
-    - apply Finite.Injective_map_NoDup; [ exact loc_of_dest_inj | apply fts_NoDup ].
+    - apply FinFun.Injective_map_NoDup; [ exact loc_of_dest_inj | apply fts_NoDup ].
     - intros w. split.
       + intros Hin. apply forwarding_graph_spec in Hin.
         destruct Hin as (s' & d' & Hind & Hsrc & Hw).
@@ -1084,7 +1084,7 @@ Section __.
         apply in_flat_map in Hnode. destruct Hnode as [[n ns] [_ Hnode]].
         apply in_map_filter_fforwardb in Hnode. destruct Hnode as [Heq _].
         discriminate Heq.
-    - apply Finite.Injective_map_NoDup; [ | apply fts_NoDup ].
+    - apply FinFun.Injective_map_NoDup; [ | apply fts_NoDup ].
       intros a b Hab. apply loc_of_dest_inj. congruence.
     - intros x. rewrite in_app_iff. split.
       + intros [Hout | Hnode].

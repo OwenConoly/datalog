@@ -7,10 +7,10 @@ Import ListNotations.
 
 Section __.
   Context (message label : Type) (num_nodes : nat).
-  Abbreviation node := (fin num_nodes).
+  Notation node := (fin num_nodes).
   Context (forward : node -> node -> message -> bool) (node_state : Type).
   Context (node_step : node -> node_state -> IO_event label message -> node_state -> Prop).
-  Abbreviation nevent := (IO_event label message).
+  Notation nevent := (IO_event label message).
   Context (nodes_input_total : forall n, input_total (node_step n)).
 
   Context (npred_transf : node -> list message -> (list message -> Prop) -> Prop).
