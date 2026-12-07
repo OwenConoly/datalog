@@ -1470,22 +1470,39 @@ Module program.
     Definition honest (p : program) :=
       forall Q, good_input_set p Q -> fact.set_doesnt_lie (interp p Q).
 
-    Lemma one_step_derives_sound p Q mhyps nf :
+    Lemma implied_by_mfs_sound p Q mhyps f :
       Forall (fun mhyp => meta_fact.consistent_with mhyp (fact.normal_subset (interp p Q))) mhyps ->
       Forall (fun mhyp => interp p Q (fact.meta mhyp)) mhyps ->
-      rule.one_step_derives p.(rules) mhyps nf ->
-      interp p Q (fact.normal nf).
+      fact.implied_by_mfs mhyps f ->
+      interp p Q f.
     Proof.
-      intros Hcons Hderiv H. rewrite Forall_forall in Hcons, Hderiv.
-      cbv [meta_fact.consistent_with] in Hcons. cbv [rule.one_step_derives] in H. fwd.
-      eapply interp_step_strong.
-      - constructor. apply Exists_exists. eauto.
-      - apply Forall_forall. intros f Hf. rewrite Forall_forall in Hp1.
-        specialize (Hp1 _ Hf). cbv [fact.implied_by_mfs] in Hp1.
-        rewrite Exists_exists in Hp1. fwd. destruct f as [nf0 | m].
-        + cbv [fact.implied_by_mf meta_fact.matches] in Hp1p1. fwd.
-          exact (proj1 (Hcons _ Hp1p0 nf0 Hp1p1p0) Hp1p1p1).
-        + cbv [fact.implied_by_mf] in Hp1p1. subst m. apply Hderiv. assumption.
+      intros Hcons Hderiv Hf. rewrite Forall_forall in Hcons, Hderiv.
+      cbv [meta_fact.consistent_with] in Hcons. cbv [fact.implied_by_mfs] in Hf.
+      rewrite Exists_exists in Hf. fwd. destruct f as [nf | mf].
+      - cbv [fact.implied_by_mf meta_fact.matches] in Hfp1. fwd.
+        exact (proj1 (Hcons _ Hfp0 nf Hfp1p0) Hfp1p1).
+      - cbv [fact.implied_by_mf] in Hfp1. subst. auto.
+    Qed.
+
+    Lemma implied_by_mfs_complete p Q mhyps f :
+      Forall (fun mhyp => meta_fact.consistent_with mhyp (fact.normal_subset (interp p Q))) mhyps ->
+      (forall mhyp mf',
+          In mhyp mhyps ->
+          interp p Q (fact.meta mf') ->
+          mhyp.(meta_fact.pattern) = mf'.(meta_fact.pattern) ->
+          mhyp = mf') ->
+      fact.covered_by_pats (map meta_fact.pattern mhyps) f ->
+      interp p Q f ->
+      fact.implied_by_mfs mhyps f.
+    Proof.
+      intros Hcons Hagree Hcov Hf. rewrite Forall_forall in Hcons.
+      cbv [meta_fact.consistent_with] in Hcons. cbv [fact.covered_by_pats] in Hcov.
+      rewrite Exists_exists in Hcov. fwd. apply in_map_iff in Hcovp0. fwd.
+      cbv [fact.implied_by_mfs]. apply Exists_exists. eexists. split; [eassumption|].
+      cbv [fact.covered_by] in Hcovp1. destruct f as [nf | mf].
+      - cbv [fact.implied_by_mf meta_fact.matches].
+        split; [assumption|]. rewrite Hcons by eassumption. assumption.
+      - cbv [fact.implied_by_mf]. symmetry. apply Hagree; auto.
     Qed.
 
     Lemma one_step_derives_iff p Q mr mhyps pat nf :
@@ -1505,25 +1522,21 @@ Module program.
     Proof.
       intros Hinp Hvalid Hmr Hpat Hcons Hagree Hderiv Hmatch.
       split; intros H.
-      { eapply one_step_derives_sound; eassumption. }
-      rewrite Forall_forall in Hcons, Hderiv. cbv [meta_fact.consistent_with] in Hcons.
-      invert H.
-      - exfalso. apply meta_rule.pattern_interp_concl_relname_in in Hpat.
-        cbv [fact_pattern.matches] in Hmatch. fwd. simp.
-        eapply (proj1 Hinp); [eassumption|].
-        cbv [meta_concl_rels]. apply in_flat_map. eauto.
-      - invert H0. rewrite Exists_exists in H2. fwd.
-        specialize (Hvalid _ _ Hmr H2p0 _ _ _ _ Hpat H2p1 Hmatch).
-        cbv [rule.one_step_derives]. eexists.
-        split; [apply Exists_exists; eauto|].
-        eapply Forall_impl; [eapply Forall_and; [exact Hvalid | exact H1]|].
-        simpl. intros f Hf. fwd. apply in_map_iff in Hfp0p0. fwd.
-        cbv [fact.implied_by_mfs]. apply Exists_exists. eexists.
-        split; [eassumption|].
-        cbv [fact.covered_by] in Hfp0p1. destruct f as [nf0 | m].
-        + cbv [fact.implied_by_mf meta_fact.matches].
-          split; [assumption|]. rewrite Hcons by eassumption. assumption.
-        + cbv [fact.implied_by_mf]. symmetry. apply Hagree; auto.
+      - cbv [rule.one_step_derives] in H. fwd.
+        eapply interp_step_strong.
+        + constructor. apply Exists_exists. eauto.
+        + eapply Forall_impl; [exact Hp1|]. intros. eapply implied_by_mfs_sound; eassumption.
+      - invert H.
+        + exfalso. apply meta_rule.pattern_interp_concl_relname_in in Hpat.
+          cbv [fact_pattern.matches] in Hmatch. fwd. simp.
+          eapply (proj1 Hinp); [eassumption|].
+          cbv [meta_concl_rels]. apply in_flat_map. eauto.
+        + invert H0. rewrite Exists_exists in H2. fwd.
+          specialize (Hvalid _ _ Hmr H2p0 _ _ _ _ Hpat H2p1 Hmatch).
+          cbv [rule.one_step_derives]. eexists.
+          split; [apply Exists_exists; eauto|].
+          eapply Forall_impl; [eapply Forall_and; [exact Hvalid | exact H1]|].
+          simpl. intros f [Hcov Hf]. eapply implied_by_mfs_complete; eassumption.
     Qed.
 
     Lemma meta_rules_valid_step p Q mf mhyps :
