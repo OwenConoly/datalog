@@ -1807,29 +1807,37 @@ End program. Export (notations) program. Abbreviation program := program.program
 #[export] Instance program_default `{relT} `{exprvarT} `{fnT} `{aggregatorT} : WithDefault program :=
   {| program.rules := []; program.meta_rules := [] |}.
 
-Fixpoint expr_varmap {var1 var2 : exprvarT} {fn : fnT}
-  (f : var1 -> var2) (e : @expr var1 fn) : @expr var2 fn :=
+Fixpoint expr_subst {var1 var2 : exprvarT} {fn : fnT}
+  (s : var1 -> @expr var2 fn) (e : @expr var1 fn) : @expr var2 fn :=
   match e with
-  | expr.var v => expr.var (f v)
-  | expr.app fu args => expr.app fu (map (expr_varmap f) args)
+  | expr.var v => s v
+  | expr.app fu args => expr.app fu (map (expr_subst s) args)
   end.
 
-Definition expr_pattern_varmap {var1 var2 : exprvarT} {fn : fnT}
-  (f : var1 -> var2) (e : @expr_pattern var1 fn) : @expr_pattern var2 fn :=
+Definition expr_pattern_subst {var1 var2 : exprvarT} {fn : fnT}
+  (s : var1 -> @expr var2 fn) (e : @expr_pattern var1 fn) : @expr_pattern var2 fn :=
   match e with
-  | expr_pattern.exactly e => expr_pattern.exactly (expr_varmap f e)
+  | expr_pattern.exactly e => expr_pattern.exactly (expr_subst s e)
   | expr_pattern.any => expr_pattern.any
   end.
 
-Definition clause_varmap {rel : relT} {var1 var2 : exprvarT} {fn : fnT}
-  (f : var1 -> var2) (c : @clause rel var1 fn) : @clause rel var2 fn :=
+Definition clause_subst {rel : relT} {var1 var2 : exprvarT} {fn : fnT}
+  (s : var1 -> @expr var2 fn) (c : @clause rel var1 fn) : @clause rel var2 fn :=
   {| clause.rel := c.(clause.rel);
-     clause.args := map (expr_varmap f) c.(clause.args) |}.
+     clause.args := map (expr_subst s) c.(clause.args) |}.
 
-Definition clause_pattern_varmap {rel : relT} {var1 var2 : exprvarT} {fn : fnT}
-  (f : var1 -> var2) (c : @clause_pattern rel var1 fn) : @clause_pattern rel var2 fn :=
+Definition clause_pattern_subst {rel : relT} {var1 var2 : exprvarT} {fn : fnT}
+  (s : var1 -> @expr var2 fn) (c : @clause_pattern rel var1 fn) : @clause_pattern rel var2 fn :=
   {| clause_pattern.rel := c.(clause_pattern.rel);
-     clause_pattern.args := map (expr_pattern_varmap f) c.(clause_pattern.args) |}.
+     clause_pattern.args := map (expr_pattern_subst s) c.(clause_pattern.args) |}.
+
+Definition expr_varmap {var1 var2 : exprvarT} {fn : fnT}
+  (f : var1 -> var2) : @expr var1 fn -> @expr var2 fn :=
+  expr_subst (fun x => expr.var (f x)).
+
+Definition clause_varmap {rel : relT} {var1 var2 : exprvarT} {fn : fnT}
+  (f : var1 -> var2) : @clause rel var1 fn -> @clause rel var2 fn :=
+  clause_subst (fun x => expr.var (f x)).
 
 Section varmap.
   Context {rel : relT} {var1 var2 : exprvarT} {fn : fnT} {aggregator : aggregatorT} {value : valueT}.
@@ -1846,7 +1854,7 @@ Section varmap.
     (forall x, In x (expr.vars e) -> map.get m2 (f x) = map.get m1 x) ->
     expr.interp m2 (expr_varmap f e) v <-> expr.interp m1 e v.
   Proof.
-    revert v. induction e as [x | g args IH]; intros v Hag; cbn [expr_varmap].
+    revert v. induction e as [x | g args IH]; intros v Hag; cbn [expr_varmap expr_subst].
     - specialize (Hag x (or_introl eq_refl)).
       split; intros H; inversion H; subst; constructor; congruence.
     - assert (Hargs : forall vs,
@@ -1863,7 +1871,7 @@ Section varmap.
     (forall x, In x (clause.vars c) -> map.get m2 (f x) = map.get m1 x) ->
     clause.interp m2 (clause_varmap f c) nf <-> clause.interp m1 c nf.
   Proof.
-    intros Hag. cbv [clause.interp clause_varmap]. cbn [clause.rel clause.args].
+    intros Hag. cbv [clause.interp clause_varmap clause_subst]. cbn [clause.rel clause.args].
     rewrite <- Forall2_map_l.
     split; intros [Hrel Hargs]; (split; [exact Hrel|]); (eapply Forall2_impl_strong; [exact Hargs|]);
       intros e w Hw He _; (apply (expr_interp_varmap m1 m2 e w); [|exact Hw]);
