@@ -1,8 +1,9 @@
-; don't build the atl/ directory (or its dependency verified-scheduling) by default, since it's mostly broken
+; don't build the atl/ directory by default, since it's mostly broken
 
 (alias
  (name default)
  (deps
   (alias_rec src/util/default)
   (alias_rec graph_search/default)
+  (alias_rec verified-scheduling/default)
   (alias_rec src/datalog/default)))
