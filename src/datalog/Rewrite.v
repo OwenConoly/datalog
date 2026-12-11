@@ -3,6 +3,15 @@ From coqutil Require Import Eqb Datatypes.List Map.Interface Map.Properties.
 From Datalog Require Import Datalog List Eqb Default FancyNotations Map MapInstances RelMap.
 Import ListNotations.
 
+Module io_spec.
+  Section __.
+    Context `{params : datalog_params}.
+    Class io_spec := mk
+      { inputs : list rel;
+        outputs : list rel; }.
+  End __.
+End io_spec. Abbreviation io_spec := io_spec.io_spec.
+
 Module impl_rule.
   Section __.
     Context `{params : datalog_params}.
@@ -12,18 +21,13 @@ Module impl_rule.
 
     Definition all_exprvars r :=
       flat_map clause.vars r.(concls) ++ flat_map clause.vars r.(hyps).
+
+    Definition hyp_rels r := map clause.rel r.(hyps).
+
+    Definition used_rels {s : io_spec} (p : list impl_rule) :=
+      s.(io_spec.outputs) ++ flat_map hyp_rels p.
   End __.
 End impl_rule. Abbreviation impl_rule := impl_rule.impl_rule.
-
-Module prog.
-  Section __.
-    Context `{params : datalog_params}.
-    Record prog := mk
-      { inputs : list rel;
-        rules : list impl_rule;
-        outputs : list rel; }.
-  End __.
-End prog. Abbreviation prog := prog.prog.
 
 Module srel.
   Variant srel : relT :=
@@ -82,18 +86,14 @@ Module rewrite.
     Context `{params : datalog_params (_rel := srel) (rel_eqb := _) (rel_eqb_ok := _)
                          (_exprvar := nat_var) (var_eqb := _) (var_eqb_ok := _)}.
     Context {map_expr_arith : map.map expr arith} {map_expr_nat : map.map expr nat}.
+    Context {io : io_spec}.
 
     Variant rewrite :=
-      | dead_elim (R : rel)
-      | headless_elim
+      | dead_elim
       | dup_elim (R : rel) (idxs : list nat)
       | shard (num_shards : nat) (idxs : rel -> list nat)
       | inline (concl : clause) (hyps : list clause) (*the relation had better only be concluded in this place*)
       | subst_eqs.
-
-    Definition do_dead_elim (R : rel) (r : impl_rule) : list impl_rule :=
-      [{| impl_rule.concls := filter (fun c => eqb c.(clause.rel) R) r.(impl_rule.concls);
-         impl_rule.hyps := r.(impl_rule.hyps) |}].
 
     Definition do_headless_elim (r : impl_rule) : list impl_rule :=
       if is_nil r.(impl_rule.concls) then [] else [r].
@@ -160,17 +160,28 @@ Module rewrite.
       let shard_pat := optimize_shard_pat shard_pat in
       apply_shard_pat idxs num_shards shard_pat r.
 
-    Definition interp (rewr : rewrite) : impl_rule -> list impl_rule :=
+    Definition delete_unused (p : list impl_rule) :=
+      let used := impl_rule.used_rels p in
+      map
+        (fun r => {| impl_rule.concls := filter (fun c => inb c.(clause.rel) used) r.(impl_rule.concls);
+                 impl_rule.hyps := r.(impl_rule.hyps) |})
+        p.
+
+    Definition delete_headless (p : list impl_rule) :=
+      filter (fun r => negb (is_nil r.(impl_rule.concls))) p.
+
+    Definition do_dead_elim p := delete_headless (delete_unused p).
+
+    Definition interp (rewr : rewrite) : list impl_rule -> option (list impl_rule) :=
       match rewr with
-      | dead_elim R => do_dead_elim R
-      | headless_elim => do_headless_elim
-      | dup_elim R idxs => fun _ => [] (*TODO*)
-      | shard num_shards idxs => fun _ => [] (*TODO*)
-      | inline concl hyps => fun r => map nattify_rule_exprvars (do_inline concl hyps r)
-      | subst_eqs => fun _ => []
+      | dead_elim => fun x => Some (do_dead_elim x)
+      | dup_elim R idxs => fun _ => None (*TODO*)
+      | shard num_shards idxs => fun _ => None (*TODO*)
+      | inline concl hyps => fun x => Some (flat_map (fun r => map nattify_rule_exprvars (do_inline concl hyps r)) x)
+      | subst_eqs => fun _ => None
       end.
 
-    Definition apply (rewr : rewrite) : list impl_rule -> list impl_rule := flat_map (interp rewr).
+    Definition apply (rewr : rewrite) p : list impl_rule := unwrap_or p (interp rewr p).
 
     Definition apply_list := fold_left (fun p rewr => apply rewr p).
   End __.
@@ -205,24 +216,25 @@ Module examples.
   Definition path2 := srel.named 1.
   Definition path4 := srel.named 2.
 
-  Definition inline_example : prog :=
-    {| prog.inputs := [edge];
-      prog.rules :=
-        impl_rules:(
-                      [ [ {path2}(#0, #2, {fn.add}(#3, #4)) ] :- [ {edge}(#0, #1, #3); {edge}(#1, #2, #4) ];
-                        [ {path4}(#0, #2, {fn.add}(#3, #4)) ] :- [ {path2}(#0, #1, #3); {path2}(#1, #2, #4) ] ]);
-      prog.outputs := [path4] |}.
+  Section inline.
+    #[local] Instance inline_io_spec : io_spec :=
+    {| io_spec.inputs := [edge]; io_spec.outputs := [path4] |}.
 
-  Definition the_inline := rewrite.apply_list [rewrite.inline datalog_clause:({path2}(#0, #2, {fn.add}(#3, #4))) [datalog_clause:({edge}(#0, #1, #3)); datalog_clause:({edge}(#1, #2, #4))]; rewrite.headless_elim].
+    Definition inline_example : list impl_rule :=
+      impl_rules:([ [ {path2}(#0, #2, {fn.add}(#3, #4)) ] :- [ {edge}(#0, #1, #3); {edge}(#1, #2, #4) ];
+                    [ {path4}(#0, #2, {fn.add}(#3, #4)) ] :- [ {path2}(#0, #1, #3); {path2}(#1, #2, #4) ] ]).
 
-  Example use_the_inline :
-    the_inline inline_example.(prog.rules) =
-      impl_rules:([[{path4}(#0, #5, {fn.add}(#1, #7))]
-                     :- [{edge}(#4, #2, #8); {edge}(#2, #6, #9); {srel.eq}(#0, #4);
-                         {srel.eq}(#3, #6); {srel.eq}(#1, {fn.add}(#8, #9)); {edge}(#4, #2, #8);
-                         {edge}(#2, #6, #9); {srel.eq}(#3, #4); {srel.eq}(#5, #6);
-                         {srel.eq}(#7, {fn.add}(#8, #9))]]).
-  Proof. reflexivity. Abort.
+    Definition the_inline := rewrite.apply_list [rewrite.inline datalog_clause:({path2}(#0, #2, {fn.add}(#3, #4))) [datalog_clause:({edge}(#0, #1, #3)); datalog_clause:({edge}(#1, #2, #4))]; rewrite.dead_elim].
+
+    Example use_the_inline :
+      the_inline inline_example =
+        impl_rules:([[{path4}(#0, #5, {fn.add}(#1, #7))]
+                       :- [{edge}(#4, #2, #8); {edge}(#2, #6, #9); {srel.eq}(#0, #4);
+                           {srel.eq}(#3, #6); {srel.eq}(#1, {fn.add}(#8, #9)); {edge}(#4, #2, #8);
+                           {edge}(#2, #6, #9); {srel.eq}(#3, #4); {srel.eq}(#5, #6);
+                           {srel.eq}(#7, {fn.add}(#8, #9))]]).
+    Proof. reflexivity. Abort.
+  End inline.
 
   Definition shard_example : impl_rule :=
     impl_rule:([ {path2}(#0, #2, {fn.add}(#3, #4)) ] :- [ {edge}(#0, #1, #3); {edge}(#1, #2, #4) ]).
