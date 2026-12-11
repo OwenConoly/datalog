@@ -1,7 +1,9 @@
 From Stdlib Require Import List.
 From coqutil Require Import Eqb Datatypes.List Map.Interface Map.Properties.
-From Datalog Require Import Datalog List Eqb Default FancyNotations Map MapInstances RelMap.
+From Datalog Require Import Datalog List Eqb Default FancyNotations Map MapInstances RelMap Monadish.
 Import ListNotations.
+
+#[local] Open Scope option_monad_scope.
 
 Module io_spec.
   Section __.
@@ -23,6 +25,8 @@ Module impl_rule.
       flat_map clause.vars r.(concls) ++ flat_map clause.vars r.(hyps).
 
     Definition hyp_rels r := map clause.rel r.(hyps).
+
+    Definition concl_rels r := map clause.rel r.(concls).
 
     Definition used_rels {s : io_spec} (p : list impl_rule) :=
       s.(io_spec.outputs) ++ flat_map hyp_rels p.
@@ -92,13 +96,20 @@ Module rewrite.
       | dead_elim
       | dup_elim (R : rel) (idxs : list nat)
       | shard (num_shards : nat) (idxs : rel -> list nat)
-      | inline (concl : clause) (hyps : list clause) (*the relation had better only be concluded in this place*)
+      | inline (R : rel)
       | subst_eqs.
 
-    Definition do_headless_elim (r : impl_rule) : list impl_rule :=
-      if is_nil r.(impl_rule.concls) then [] else [r].
-
     Definition do_dup_elim (R : rel) (idxs : list nat) (r : impl_rule) : list impl_rule. Admitted.
+
+    Definition find_inline (R : rel) (p : list impl_rule) : option (clause (*concl*) * list clause (*hyps*) * list impl_rule (*rest*)) :=
+      let (with_Rs, without_Rs) := partition (fun r => inb R (impl_rule.concl_rels r)) p in
+      '[with_R] <- with_Rs;;
+      let (with_Rs', without_Rs') := partition (fun c => eqb R c.(clause.rel)) with_R.(impl_rule.concls) in
+      '[with_R'] <- with_Rs';;
+      Some (with_R', with_R.(impl_rule.hyps),
+          {| impl_rule.concls := without_Rs';
+            impl_rule.hyps := with_R.(impl_rule.hyps); |}
+            :: without_Rs).
 
     Definition do_inline_hyp (inline_concl : clause) (inline_hyps : list clause) (hyp : clause) : list (clause (exprvar := (exprvar + exprvar)%type)) :=
       let marked_hyp := clause_varmap inr hyp in
@@ -177,7 +188,7 @@ Module rewrite.
       | dead_elim => fun x => Some (do_dead_elim x)
       | dup_elim R idxs => fun _ => None (*TODO*)
       | shard num_shards idxs => fun _ => None (*TODO*)
-      | inline concl hyps => fun x => Some (flat_map (fun r => map nattify_rule_exprvars (do_inline concl hyps r)) x)
+      | inline R => fun x => Some (flat_map (fun r => map nattify_rule_exprvars (do_inline concl hyps r)) x)
       | subst_eqs => fun _ => None
       end.
 
