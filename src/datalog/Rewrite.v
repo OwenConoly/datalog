@@ -31,6 +31,16 @@ Module impl_rule.
     Definition used_rels {s : io_spec} (p : list impl_rule) :=
       s.(io_spec.outputs) ++ flat_map hyp_rels p.
   End __.
+
+  Section varmap.
+    Context `{params : datalog_params}.
+
+    Definition subst {exprvar' : Type} (f : exprvar -> expr (_exprvar := exprvar')) (r : impl_rule) : impl_rule (_exprvar := exprvar') :=
+      {| concls := map (clause_subst f) r.(concls);
+        hyps := map (clause_subst f) r.(hyps) |}.
+
+    Definition varmap {exprvar' : Type} (f : exprvar -> exprvar') := subst (fun x => expr.var x).
+  End varmap.
 End impl_rule. Abbreviation impl_rule := impl_rule.impl_rule.
 
 Module srel.
@@ -214,13 +224,47 @@ Module rewrite.
 
     Definition do_dead_elim p := delete_headless (delete_unused p).
 
+    Definition subst_in_rule (v : exprvar) (e : expr) :=
+      impl_rule.varmap (fun v' => if eqb v v' then e else expr.var v').
+
+    Definition substn_of_hyp (c : clause) : option (exprvar * expr) :=
+      'srel.eq <- c.(clause.rel);;
+      '[arg1; arg2] <- c.(clause.args);;
+      match arg1, arg2 with
+      | expr.var v, _ => Some (v, arg2)
+      | _, expr.var v => Some (v, arg1)
+      | _, _ => None
+      end.
+
+    Definition subst_one_eq_in_rule (r : impl_rule) : option impl_rule :=
+      let (eqs, other) := partition (fun c => is_Some (substn_of_hyp c)) r.(impl_rule.hyps) in
+      'eq0 :: more_eqs <- eqs;;
+      'Some (v, e) <- substn_of_hyp eq0;;
+      Some (subst_in_rule v e
+                          {| impl_rule.concls := r.(impl_rule.concls);
+                            impl_rule.hyps := more_eqs ++ other; |}).
+
+    Fixpoint iterate_at_most {A} (f : A -> option A) (n : nat) (x : A) :=
+      match n with
+      | O => x
+      | S n' =>
+          match f x with
+          | None => x
+          | Some x' => iterate_at_most f n' x'
+          end
+      end.
+
+    Definition subst_eqs_in_rule r := iterate_at_most subst_one_eq_in_rule (length r.(impl_rule.hyps)) r.
+
+    Definition subst_eqs_in_prog p := map subst_eqs_in_rule p.
+
     Definition interp (rewr : rewrite) : list impl_rule -> option (list impl_rule) :=
       match rewr with
       | dead_elim => fun p => Some (do_dead_elim p)
       | dup_elim R idxs => fun _ => None (*TODO*)
       | shard num_shards idxs => fun p => Some (do_shard num_shards idxs p)
       | inline R => do_inline R
-      | subst_eqs => fun _ => None
+      | subst_eqs => fun p => Some (subst_eqs_in_prog p)
       end.
 
     Definition apply (rewr : rewrite) p : list impl_rule := unwrap_or p (interp rewr p).
@@ -266,6 +310,15 @@ Module examples.
                            {edge}(#7, #11, #14); {srel.eq}(#8, #9); {srel.eq}(#10, #11);
                            {srel.eq}(#12, {fn.add}(#13, #14))]]).
     Proof. reflexivity. Abort.
+
+    Definition the_inline' := rewrite.apply_list [rewrite.inline path2; rewrite.dead_elim; rewrite.subst_eqs].
+
+    Example use_the_inline' :
+      the_inline' inline_example =
+        impl_rules:([[{path4}(#1, #10, {fn.add}(#4, #12))]
+                       :- [{edge}(#2, #0, #5); {edge}(#0, #3, #6); {edge}(#9, #7, #13);
+                           {edge}(#7, #11, #14)]]).
+    Proof. reflexivity. Qed.
   End inline.
 
   Section shard.
