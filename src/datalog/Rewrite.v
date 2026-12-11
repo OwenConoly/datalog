@@ -39,7 +39,7 @@ Module impl_rule.
       {| concls := map (clause_subst f) r.(concls);
         hyps := map (clause_subst f) r.(hyps) |}.
 
-    Definition varmap {exprvar' : Type} (f : exprvar -> exprvar') := subst (fun x => expr.var x).
+    Definition varmap {exprvar' : Type} (f : exprvar -> exprvar') := subst (fun x => expr.var (f x)).
   End varmap.
 End impl_rule. Abbreviation impl_rule := impl_rule.impl_rule.
 
@@ -64,9 +64,7 @@ Section NattifyExprvars.
     unwrap_or (length table) (index_of v table).
 
   Definition nattify_rule_exprvars (r : impl_rule) :=
-    let tbl := exprvar_table r in
-    {| impl_rule.concls := map (clause_varmap (encode_rel tbl)) r.(impl_rule.concls);
-      impl_rule.hyps := map (clause_varmap (encode_rel tbl)) r.(impl_rule.hyps) |}.
+    impl_rule.varmap (encode_rel (exprvar_table r)) r.
 End NattifyExprvars.
 
 #[local] Existing Instance srel.
@@ -225,7 +223,7 @@ Module rewrite.
     Definition do_dead_elim p := delete_headless (delete_unused p).
 
     Definition subst_in_rule (v : exprvar) (e : expr) :=
-      impl_rule.varmap (fun v' => if eqb v v' then e else expr.var v').
+      impl_rule.subst (fun v' => if eqb v v' then e else expr.var v').
 
     Definition substn_of_hyp (c : clause) : option (exprvar * expr) :=
       'srel.eq <- c.(clause.rel);;
@@ -315,8 +313,8 @@ Module examples.
 
     Example use_the_inline' :
       the_inline' inline_example =
-        impl_rules:([[{path4}(#1, #10, {fn.add}(#4, #12))]
-                       :- [{edge}(#2, #0, #5); {edge}(#0, #3, #6); {edge}(#9, #7, #13);
+        impl_rules:([[{path4}(#2, #11, {fn.add}({fn.add}(#5, #6), {fn.add}(#13, #14)))]
+                       :- [{edge}(#2, #0, #5); {edge}(#0, #9, #6); {edge}(#9, #7, #13);
                            {edge}(#7, #11, #14)]]).
     Proof. reflexivity. Qed.
   End inline.
