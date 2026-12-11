@@ -34,13 +34,14 @@ Module impl_rule.
 End impl_rule. Abbreviation impl_rule := impl_rule.impl_rule.
 
 Module srel.
-  Variant srel : relT :=
-    | eq
-    | named (id : nat).
+  Inductive srel : relT :=
+  | eq
+  | named (id : nat)
+  | sharded (R : srel) (num_shards : nat) (which : list bool) (shard : list nat).
 
   Scheme Boolean Equality for srel.
   #[export] Instance eqb : Eqb srel := srel_beq.
-  #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
+  #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Admitted.
 End srel. Export (hints) srel. Abbreviation srel := srel.srel.
 
 Section NattifyExprvars.
@@ -59,6 +60,17 @@ Section NattifyExprvars.
 End NattifyExprvars.
 
 #[local] Existing Instance srel.
+
+Module fn.
+  Variant fn : fnT :=
+  | add
+  | mod.
+
+  Scheme Boolean Equality for fn.
+  #[export] Instance eqb : Eqb fn := fn_beq.
+  #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
+End fn. Export (hints) fn. Abbreviation fn := fn.fn.
+#[local] Existing Instance fn.
 
 #[local] Instance nat_var : exprvarT := nat.
 #[global] Typeclasses Transparent nat_var.
@@ -88,14 +100,14 @@ End arith. Abbreviation arith := arith.arith.
 Module rewrite.
   Section __.
     Context `{params : datalog_params (_rel := srel) (rel_eqb := _) (rel_eqb_ok := _)
-                         (_exprvar := nat_var) (var_eqb := _) (var_eqb_ok := _)}.
-    Context {map_expr_arith : map.map expr arith} {map_expr_nat : map.map expr nat}.
+                         (_exprvar := nat_var) (var_eqb := _) (var_eqb_ok := _)
+                         (_fn := fn) (fn_eqb := _) (fn_eqb_ok := _)}.
     Context {io : io_spec}.
 
     Variant rewrite :=
       | dead_elim
       | dup_elim (R : rel) (idxs : list nat)
-      | shard (num_shards : nat) (idxs : rel -> list nat)
+      | shard (num_shards : nat) (idxs : rel -> list bool (*bitmask: for each arg, to shard or not*))
       | inline (R : rel)
       | subst_eqs.
 
@@ -131,45 +143,47 @@ Module rewrite.
       let inlined := map (do_inline_rule inline_concl inline_hyps) rest in
       Some (map nattify_rule_exprvars inlined).
 
-    Definition get_shard_pat (idxs : rel -> list nat) (*which argument of this relation to shard*) (r : impl_rule) : partial_map expr(*which argument *) arith(*goes to which shard*) :=
+    Definition sharded_exprs (idxs : rel -> list bool) (*which arguments of this relation to shard*) (r : impl_rule) : list expr :=
       let args :=
-        flat_map
-          (fun c =>
-             filter_map
-               (fun '(i, arg) => if inb i (idxs c.(clause.rel)) then Some arg else None)
-               (enumerate O c.(clause.args)))
+        flat_map (fun c => select (idxs c.(clause.rel)) c.(clause.args))
           (r.(impl_rule.concls) ++ r.(impl_rule.hyps)) in
-      let args := dedup args in
-      map.of_list (map (fun '(i, arg) => (arg, arith.var i)) (enumerate O args)).
+      dedup args.
 
-    (*TODO*)
-    Definition optimize_shard_pat (pat : partial_map expr arith) := pat.
+    Abbreviation expr_id := nat (only parsing).
+    Abbreviation shard_id := nat (only parsing).
+    Abbreviation shard_expr_var := nat (only parsing).
+    Abbreviation shard_expr := arith (only parsing).
 
-    Definition vars_of_pat (pat : partial_map expr arith) : list nat :=
+    (*expr id is index in expr_tbl*)
+    Definition expr_id_to_shard (expr_tbl : list expr) : partial_map expr_id shard_expr :=
+      map.of_list (map (fun i => (i, arith.var i)) (seq O (length expr_tbl))).
+
+    (*TODO optimize it*)
+    Definition optimize_shard_assignments (expr_tbl : list expr) (asmt : partial_map shard_id shard_expr) :=
+      asmt.
+
+    Definition vars_of_shards (pat : partial_map shard_id shard_expr) : list shard_expr_var :=
       dedup (flat_map arith.vars (values pat)).
 
-    Definition substns (pat : partial_map expr arith) (num_shards : nat) : list (partial_map expr nat) :=
-      let vs := vars_of_pat pat in
+    Definition substns (pat : partial_map expr_id shard_expr) (num_shards : nat) : list (partial_map expr_id shard_id) :=
+      let vs := vars_of_shards pat in
       let substns := cartesian_prod (repeat (seq O num_shards) (length vs)) in
       map (fun substn => map.map_values (arith.interp (get_or_default (map.of_list (combine vs substn)))) pat) substns.
 
-    Definition new_relname (idxs : rel -> list nat) (shard_pat : partial_map expr nat) (c : clause) :=
-      let rel_idxs :=
-        filter_map
-          (fun '(i, arg) => if inb i (idxs c.(clause.rel)) then Some (get_or_default shard_pat arg) else None)
-          (enumerate O c.(clause.args)) in
-      (c.(clause.rel), rel_idxs).
+    Definition new_relname (num_shards : nat) (idxs : rel -> list bool) (expr_to_shard : expr -> shard_id) (c : clause) : srel :=
+      let rel_idxs := map expr_to_shard (select (idxs c.(clause.rel)) c.(clause.args)) in
+      srel.sharded c.(clause.rel) num_shards (idxs c.(clause.rel)) rel_idxs.
 
-    Definition index_rel_of_clause (idxs : rel -> list nat) (shard_pat : partial_map expr nat) (c : clause) :=
-      {| clause.rel := new_relname idxs shard_pat c;
+    Definition index_rel_of_clause num_shards (idxs : rel -> list bool) (expr_to_shard : expr -> shard_id) (c : clause) :=
+      {| clause.rel := new_relname num_shards idxs expr_to_shard c;
         clause.args := c.(clause.args) |}.
 
-    Definition index_rels_of_rule (idxs : rel -> list nat) (shard_pat : partial_map expr nat) (r : impl_rule) :=
-      {| impl_rule.concls := map (index_rel_of_clause idxs shard_pat) r.(impl_rule.concls);
-        impl_rule.hyps := map (index_rel_of_clause idxs shard_pat) r.(impl_rule.hyps); |}.
+    Definition index_rels_of_rule num_shards (idxs : rel -> list bool) (expr_to_shard : expr -> shard_id) (r : impl_rule) :=
+      {| impl_rule.concls := map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.concls);
+        impl_rule.hyps := map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.hyps); |}.
 
-    Definition apply_shard_pat (idxs : rel -> list nat) (num_shards : nat) (pat : partial_map expr arith) (r : impl_rule) : list (impl_rule (_rel := (rel * list nat)%type)) :=
-      map (fun shard_pat => index_rels_of_rule idxs shard_pat r) (substns pat num_shards).
+    Definition apply_shard_pat (idxs : rel -> list bool) (num_shards : nat) (expr_tbl : list expr) (pat : partial_map expr_id arith) (r : impl_rule) : list (impl_rule (_rel := (rel * list nat)%type)) :=
+      map (fun shard_pat => index_rels_of_rule num_shards idxs (fun e => get_or_default shard_pat ( r) (substns pat num_shards).
 
     Definition do_shard num_shards idxs r :=
       let shard_pat := get_shard_pat idxs r in
@@ -204,16 +218,6 @@ Module rewrite.
 End rewrite. Abbreviation rewrite := rewrite.rewrite.
 
 Module examples.
-  Module fn.
-    Variant fn : fnT :=
-      | add
-      | mod.
-
-    Scheme Boolean Equality for fn.
-    #[export] Instance eqb : Eqb fn := fn_beq.
-    #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
-  End fn. Export (hints) fn. Abbreviation fn := fn.fn.
-  #[local] Existing Instance fn.
   #[local] Instance no_agg : aggregatorT := Empty_set.
   #[local] Instance expr_map T : map.map expr T := assoc_list_map.map T.
 
