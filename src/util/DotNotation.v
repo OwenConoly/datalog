@@ -14,7 +14,6 @@ From Stdlib Require Import Strings.String.
 From Ltac2 Require Import Ltac2.
 
 From coqutil Require Import Macros.ident_to_string.
-From coqutil Require Import Tactics.ident_to_string.
 From coqutil Require Import Tactics.ident_of_string.
 From coqutil Require Import Ltac2Lib.Failf.
 From coqutil Require Tactics.reference_to_string.
@@ -141,16 +140,9 @@ Ltac solve_dot_ltac1 := ltac2:(solve_dot ()).
    parser without being resolved as a term. [.{ }] rather than [.[ ]] because
    the latter is taken by PrimArray and by mathcomp's finmap/tuple, which take a
    term index where this needs an ident, so they would override rather than
-   disambiguate. *)
-Notation "x .{ f }" :=
-  (match (fun f : Set => f) return _ with f => ltac:(
-     let lam := lazymatch goal with _ := ?lam |- _ => lam end in
-     constr_string_of_lambda_cps lam ltac:(fun name =>
-       let r := type of x in
-       let inst := constr:(_ : Dot r name _) in
-       let inst := eval cbv beta in inst in
-       exact (inst x)))
-   end)
+   disambiguate. The volatile cast [:>] leaves no [Cast] node around the
+   resolved instance, where [:] would. *)
+Notation "x .{ f }" := ((_ :> Dot _ (ident_to_string! f) _) x)
   (at level 2, f ident, left associativity, only parsing).
 
 Module Tests.
@@ -190,6 +182,9 @@ Module Tests.
   Definition t_chain (w : Nested.t) : nat := w.{inner}.{a}.
   Definition t_chain' (w : Nested.t) : nat := w.{inner}.{double}.
 
+  (* Postponed while the receiver's type is still an evar. *)
+  Definition t_postponed : nat := (fun q => q.{a}) (A.Build_t 3 true).
+
   Fail Definition t_miss (z : P.t bool) := z.{missing}.
   Fail Definition t_miss' (x : A.t) := x.{c}.
   Fail Definition t_miss'' (w : Nested.t) := w.{inner}.{nope}.
@@ -226,11 +221,11 @@ Module Tests.
   End Vec.
 
   Goal forall v : Vec.t, v.{sum} = Vec.sum v.
-  Proof. intros. cbv [dot]. reflexivity. Qed.
+  Proof. intros. reflexivity. Qed.
 
   (* ...but a name Vec does not have is looked for in [list]'s namespace. *)
   Goal forall v : Vec.t, v.{length} = Datatypes.length v.
-  Proof. intros. cbv [dot]. reflexivity. Qed.
+  Proof. intros. reflexivity. Qed.
 
   (* Arguments preceding the receiver are filled with holes, which is right when
      the receiver's type determines them (P.elem's [X]) but diverges from Lean
@@ -246,10 +241,10 @@ Module Tests.
 
   (* No residue of the name string in the elaborated term. *)
   Goal forall x : A.t, x.{a} = A.a x.
-  Proof. intros. cbv [dot]. reflexivity. Qed.
+  Proof. intros. reflexivity. Qed.
 
   Goal forall p : P.t bool, p.{elem} = P.elem p.
-  Proof. intros. cbv [dot]. reflexivity. Qed.
+  Proof. intros. reflexivity. Qed.
 
   Module Prim.
     Set Primitive Projections.
@@ -257,6 +252,16 @@ Module Tests.
   End Prim.
 
   Goal forall p : Prim.t, p.{pa} = Prim.pa p.
-  Proof. intros. cbv [dot]. reflexivity. Qed.
+  Proof. intros. reflexivity. Qed.
+
+  Ltac2 rec assert_no_cast (c : constr) : unit :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Cast _ _ _ => gthrow "dot: cast left in %t" c
+    | _ => Constr.Unsafe.iter assert_no_cast c
+    end.
+
+  Goal forall (x : A.t) (w : Nested.t),
+      x.{a} = w.{inner}.{a} /\ (fun q => q.{a}) x = 0.
+  Proof. intros. ltac2:(assert_no_cast (Control.goal ())). Abort.
 
 End Tests.
