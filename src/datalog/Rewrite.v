@@ -104,6 +104,7 @@ Module rewrite.
     Definition find_inline (R : rel) (p : list impl_rule) : option (clause (*concl*) * list clause (*hyps*) * list impl_rule (*rest*)) :=
       let (with_Rs, without_Rs) := partition (fun r => inb R (impl_rule.concl_rels r)) p in
       '[with_R] <- with_Rs;;
+      'false <- inb R (impl_rule.hyp_rels with_R);;
       let (with_Rs', without_Rs') := partition (fun c => eqb R c.(clause.rel)) with_R.(impl_rule.concls) in
       '[with_R'] <- with_Rs';;
       Some (with_R', with_R.(impl_rule.hyps),
@@ -111,20 +112,24 @@ Module rewrite.
             impl_rule.hyps := with_R.(impl_rule.hyps); |}
             :: without_Rs).
 
-    Definition do_inline_hyp (inline_concl : clause) (inline_hyps : list clause) (hyp : clause) : list (clause (exprvar := (exprvar + exprvar)%type)) :=
-      let marked_hyp := clause_varmap inr hyp in
+    Definition do_inline_hyp (inline_concl : clause) (inline_hyps : list clause) (hyp : clause) (uniq_lbl : nat) : list (clause (exprvar := (nat * exprvar)%type)) :=
+      let marked_hyp := clause_varmap (pair O) hyp in
       if eqb hyp.(clause.rel) inline_concl.(clause.rel) then
-        let marked_inline_concl := clause_varmap inl inline_concl in
-        let marked_inline_hyps := map (clause_varmap inl) inline_hyps in
+        let marked_inline_concl := clause_varmap (pair uniq_lbl) inline_concl in
+        let marked_inline_hyps := map (clause_varmap (pair uniq_lbl)) inline_hyps in
         let eq_hyps := map2 (fun e1 e2 => {| clause.rel := srel.eq; clause.args := [e1; e2] |})
                          marked_hyp.(clause.args) marked_inline_concl.(clause.args) in
         marked_inline_hyps ++ eq_hyps
       else [marked_hyp].
 
-    Definition do_inline (inline_concl : clause) (inline_hyps : list clause) (r : impl_rule) : list (impl_rule (_exprvar := (exprvar + exprvar)%type)) :=
-      [{| impl_rule.concls := map (clause_varmap inr)
-                               (filter (fun c => negb (eqb c.(clause.rel) inline_concl.(clause.rel))) r.(impl_rule.concls));
-        impl_rule.hyps := flat_map (do_inline_hyp inline_concl inline_hyps) r.(impl_rule.hyps); |}].
+    Definition do_inline_rule (inline_concl : clause) (inline_hyps : list clause) (r : impl_rule) : impl_rule (_exprvar := (nat * exprvar)%type) :=
+      {| impl_rule.concls := map (clause_varmap (pair O)) r.(impl_rule.concls);
+        impl_rule.hyps := flat_map (fun '(uniq_lbl, hyp) => do_inline_hyp inline_concl inline_hyps hyp uniq_lbl) (enumerate 1 r.(impl_rule.hyps)); |}.
+
+    Definition do_inline R (p : list impl_rule) : option (list impl_rule) :=
+      'Some (inline_concl, inline_hyps, rest) <- find_inline R p;;
+      let inlined := map (do_inline_rule inline_concl inline_hyps) rest in
+      Some (map nattify_rule_exprvars inlined).
 
     Definition get_shard_pat (idxs : rel -> list nat) (*which argument of this relation to shard*) (r : impl_rule) : partial_map expr(*which argument *) arith(*goes to which shard*) :=
       let args :=
@@ -188,7 +193,7 @@ Module rewrite.
       | dead_elim => fun x => Some (do_dead_elim x)
       | dup_elim R idxs => fun _ => None (*TODO*)
       | shard num_shards idxs => fun _ => None (*TODO*)
-      | inline R => fun x => Some (flat_map (fun r => map nattify_rule_exprvars (do_inline concl hyps r)) x)
+      | inline R => do_inline R
       | subst_eqs => fun _ => None
       end.
 
@@ -235,15 +240,15 @@ Module examples.
       impl_rules:([ [ {path2}(#0, #2, {fn.add}(#3, #4)) ] :- [ {edge}(#0, #1, #3); {edge}(#1, #2, #4) ];
                     [ {path4}(#0, #2, {fn.add}(#3, #4)) ] :- [ {path2}(#0, #1, #3); {path2}(#1, #2, #4) ] ]).
 
-    Definition the_inline := rewrite.apply_list [rewrite.inline datalog_clause:({path2}(#0, #2, {fn.add}(#3, #4))) [datalog_clause:({edge}(#0, #1, #3)); datalog_clause:({edge}(#1, #2, #4))]; rewrite.dead_elim].
+    Definition the_inline := rewrite.apply_list [rewrite.inline path2; rewrite.dead_elim].
 
     Example use_the_inline :
       the_inline inline_example =
-        impl_rules:([[{path4}(#0, #5, {fn.add}(#1, #7))]
-                       :- [{edge}(#4, #2, #8); {edge}(#2, #6, #9); {srel.eq}(#0, #4);
-                           {srel.eq}(#3, #6); {srel.eq}(#1, {fn.add}(#8, #9)); {edge}(#4, #2, #8);
-                           {edge}(#2, #6, #9); {srel.eq}(#3, #4); {srel.eq}(#5, #6);
-                           {srel.eq}(#7, {fn.add}(#8, #9))]]).
+        impl_rules:([[{path4}(#1, #10, {fn.add}(#4, #12))]
+                       :- [{edge}(#2, #0, #5); {edge}(#0, #3, #6); {srel.eq}(#1, #2);
+                           {srel.eq}(#8, #3); {srel.eq}(#4, {fn.add}(#5, #6)); {edge}(#9, #7, #13);
+                           {edge}(#7, #11, #14); {srel.eq}(#8, #9); {srel.eq}(#10, #11);
+                           {srel.eq}(#12, {fn.add}(#13, #14))]]).
     Proof. reflexivity. Abort.
   End inline.
 
