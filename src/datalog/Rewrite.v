@@ -107,7 +107,7 @@ Module rewrite.
     Variant rewrite :=
       | dead_elim
       | dup_elim (R : rel) (idxs : list nat)
-      | shard (num_shards : nat) (idxs : rel -> list bool (*bitmask: for each arg, to shard or not*))
+      | shard (num_shards : nat) (idxs : rel -> option (list bool) (*bitmask: for each arg, to shard or not*))
       | inline (R : rel)
       | subst_eqs.
 
@@ -143,10 +143,14 @@ Module rewrite.
       let inlined := map (do_inline_rule inline_concl inline_hyps) rest in
       Some (map nattify_rule_exprvars inlined).
 
-    Definition sharded_exprs (idxs : rel -> list bool) (*which arguments of this relation to shard*) (r : impl_rule) : list expr :=
-      let args :=
-        flat_map (fun c => select (idxs c.(clause.rel)) c.(clause.args))
-          (r.(impl_rule.concls) ++ r.(impl_rule.hyps)) in
+    Definition sharded_exprs_of_clause (idxs : rel -> option (list bool)) (c : clause) : list expr :=
+      match idxs c.(clause.rel) with
+      | None => []
+      | Some mask => select mask c.(clause.args)
+      end.
+
+    Definition sharded_exprs_of_rule (idxs : rel -> option (list bool)) (*which arguments of this relation to shard*) (r : impl_rule) : list expr :=
+      let args := flat_map (sharded_exprs_of_clause idxs) (r.(impl_rule.concls) ++ r.(impl_rule.hyps)) in
       dedup args.
 
     Abbreviation expr_id := nat (only parsing).
@@ -170,25 +174,33 @@ Module rewrite.
       let substns := cartesian_prod (repeat (seq O num_shards) (length vs)) in
       map (fun substn => map.map_values (arith.interp (get_or_default (map.of_list (combine vs substn)))) pat) substns.
 
-    Definition new_relname (num_shards : nat) (idxs : rel -> list bool) (expr_to_shard : expr -> shard_id) (c : clause) : srel :=
-      let rel_idxs := map expr_to_shard (select (idxs c.(clause.rel)) c.(clause.args)) in
-      srel.sharded c.(clause.rel) num_shards (idxs c.(clause.rel)) rel_idxs.
+    Definition new_relname (num_shards : nat) (idxs : rel -> option (list bool)) (expr_to_shard : expr -> shard_id) (c : clause) : srel :=
+      match idxs c.(clause.rel) with
+      | None => c.(clause.rel)
+      | Some mask =>
+          let rel_idxs := map expr_to_shard (select mask c.(clause.args)) in
+          srel.sharded c.(clause.rel) num_shards mask rel_idxs
+      end.
 
-    Definition index_rel_of_clause num_shards (idxs : rel -> list bool) (expr_to_shard : expr -> shard_id) (c : clause) :=
+    Definition index_rel_of_clause num_shards (idxs : rel -> option (list bool)) (expr_to_shard : expr -> shard_id) (c : clause) :=
       {| clause.rel := new_relname num_shards idxs expr_to_shard c;
         clause.args := c.(clause.args) |}.
 
-    Definition index_rels_of_rule num_shards (idxs : rel -> list bool) (expr_to_shard : expr -> shard_id) (r : impl_rule) :=
+    Definition index_rels_of_rule num_shards (idxs : rel -> option (list bool)) (expr_to_shard : expr -> shard_id) (r : impl_rule) :=
       {| impl_rule.concls := map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.concls);
         impl_rule.hyps := map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.hyps); |}.
 
-    Definition apply_shard_pat (idxs : rel -> list bool) (num_shards : nat) (expr_tbl : list expr) (pat : partial_map expr_id arith) (r : impl_rule) : list (impl_rule (_rel := (rel * list nat)%type)) :=
-      map (fun shard_pat => index_rels_of_rule num_shards idxs (fun e => get_or_default shard_pat ( r) (substns pat num_shards).
+    Definition apply_shard_pat (idxs : rel -> option (list bool)) (num_shards : nat) (expr_tbl : list expr) (shard_asmt : partial_map expr_id arith) (r : impl_rule) : list impl_rule :=
+      map (fun shard_pat => index_rels_of_rule num_shards idxs (fun e => get_or_default shard_pat (unwrap_or_default (index_of e expr_tbl))) r) (substns shard_asmt num_shards).
 
-    Definition do_shard num_shards idxs r :=
-      let shard_pat := get_shard_pat idxs r in
-      let shard_pat := optimize_shard_pat shard_pat in
-      apply_shard_pat idxs num_shards shard_pat r.
+    Definition do_shard_rule num_shards idxs r :=
+      let expr_tbl := sharded_exprs_of_rule idxs r in
+      let shard_asmt := expr_id_to_shard expr_tbl in
+      let shard_asmt := optimize_shard_assignments expr_tbl shard_asmt in
+      apply_shard_pat idxs num_shards expr_tbl shard_asmt r.
+
+    Definition do_shard num_shards idxs :=
+      flat_map (do_shard_rule num_shards idxs).
 
     Definition delete_unused (p : list impl_rule) :=
       let used := impl_rule.used_rels p in
@@ -204,9 +216,9 @@ Module rewrite.
 
     Definition interp (rewr : rewrite) : list impl_rule -> option (list impl_rule) :=
       match rewr with
-      | dead_elim => fun x => Some (do_dead_elim x)
+      | dead_elim => fun p => Some (do_dead_elim p)
       | dup_elim R idxs => fun _ => None (*TODO*)
-      | shard num_shards idxs => fun _ => None (*TODO*)
+      | shard num_shards idxs => fun p => Some (do_shard num_shards idxs p)
       | inline R => do_inline R
       | subst_eqs => fun _ => None
       end.
@@ -256,29 +268,43 @@ Module examples.
     Proof. reflexivity. Abort.
   End inline.
 
-  Definition shard_example : impl_rule :=
-    impl_rule:([ {path2}(#0, #2, {fn.add}(#3, #4)) ] :- [ {edge}(#0, #1, #3); {edge}(#1, #2, #4) ]).
+  Section shard.
+    #[local] Instance shard_io_spec : io_spec :=
+    {| io_spec.inputs := [edge]; io_spec.outputs := [path2] |}.
 
-  Definition shard_example_idxs := fun R => if eqb R edge then [0; 1] else [].
+    Definition shard_example : list impl_rule :=
+      impl_rules:([ [ {path2}(#0, #2, {fn.add}(#3, #4)) ] :- [ {edge}(#0, #1, #3); {edge}(#1, #2, #4) ] ]).
 
-  Example use_shard :
-    rewrite.do_shard 2 shard_example_idxs shard_example =
-      impl_rules:([[{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [0; 0])}(#0, #1, #3); {(edge, [0; 0])}(#1, #2, #4)];
-                   [{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [1; 0])}(#0, #1, #3); {(edge, [0; 0])}(#1, #2, #4)];
-                   [{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [0; 1])}(#0, #1, #3); {(edge, [1; 0])}(#1, #2, #4)];
-                   [{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [1; 1])}(#0, #1, #3); {(edge, [1; 0])}(#1, #2, #4)];
-                   [{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [0; 0])}(#0, #1, #3); {(edge, [0; 1])}(#1, #2, #4)];
-                   [{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [1; 0])}(#0, #1, #3); {(edge, [0; 1])}(#1, #2, #4)];
-                   [{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [0; 1])}(#0, #1, #3); {(edge, [1; 1])}(#1, #2, #4)];
-                   [{(path2, [])}(#0, #2, {fn.add}(#3, #4))]
-                     :- [{(edge, [1; 1])}(#0, #1, #3); {(edge, [1; 1])}(#1, #2, #4)]]).
-  Proof. reflexivity. Abort.
+    Definition shard_example_idxs := fun R => if eqb R edge then Some [true; true] else None.
 
+    Definition the_shard := rewrite.apply_list [rewrite.shard 2 shard_example_idxs].
+
+    Example use_shard :
+      the_shard shard_example =
+        impl_rules:([[{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [0; 0]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [0; 0]}(#1, #2, #4)];
+                     [{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [0; 0]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [0; 1]}(#1, #2, #4)];
+                     [{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [0; 1]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [1; 0]}(#1, #2, #4)];
+                     [{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [0; 1]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [1; 1]}(#1, #2, #4)];
+                     [{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [1; 0]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [0; 0]}(#1, #2, #4)];
+                     [{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [1; 0]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [0; 1]}(#1, #2, #4)];
+                     [{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [1; 1]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [1; 0]}(#1, #2, #4)];
+                     [{path2}(#0, #2, {fn.add}(#3, #4))]
+                       :- [{srel.sharded edge 2 [true; true] [1; 1]}(#0, #1, #3);
+                           {srel.sharded edge 2 [true; true] [1; 1]}(#1, #2, #4)]]).
+    Proof. reflexivity. Abort.
+  End shard.
 End examples.
