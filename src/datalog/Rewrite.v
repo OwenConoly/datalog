@@ -207,7 +207,7 @@ Module rewrite.
           map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.hyps) ++
           map (fun e =>
                  {| clause.rel := srel.eq;
-                   clause.args := [e; expr.app (fn.const (expr_to_shard e)) []] |})
+                   clause.args := [expr.app fn.mod [e; expr.app (fn.const num_shards) []]; expr.app (fn.const (expr_to_shard e)) []] |})
           expr_tbl; |}.
 
     Definition apply_shard_pat (idxs : rel -> option (list bool)) (num_shards : nat) (expr_tbl : list expr) (shard_asmt : partial_map expr_id arith) (r : impl_rule) : list impl_rule :=
@@ -347,28 +347,44 @@ Module examples.
       the_shard shard_example =
         impl_rules:([[{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [0; 0]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [0; 0]}(#1, #2, #4)];
+                           {srel.sharded edge 2 [true; true] [0; 0]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 0()); eq({fn.mod}(#1, 2()), 0());
+                           eq({fn.mod}(#2, 2()), 0())];
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [0; 0]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [0; 1]}(#1, #2, #4)];
+                           {srel.sharded edge 2 [true; true] [0; 1]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 0()); eq({fn.mod}(#1, 2()), 0());
+                           eq({fn.mod}(#2, 2()), 1())];
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [0; 1]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [1; 0]}(#1, #2, #4)];
+                           {srel.sharded edge 2 [true; true] [1; 0]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 0()); eq({fn.mod}(#1, 2()), 1());
+                           eq({fn.mod}(#2, 2()), 0())];
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [0; 1]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [1; 1]}(#1, #2, #4)];
+                           {srel.sharded edge 2 [true; true] [1; 1]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 0()); eq({fn.mod}(#1, 2()), 1());
+                           eq({fn.mod}(#2, 2()), 1())];
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [1; 0]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [0; 0]}(#1, #2, #4)];
+                           {srel.sharded edge 2 [true; true] [0; 0]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 1()); eq({fn.mod}(#1, 2()), 0());
+                           eq({fn.mod}(#2, 2()), 0())];
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [1; 0]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [0; 1]}(#1, #2, #4)];
+                           {srel.sharded edge 2 [true; true] [0; 1]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 1()); eq({fn.mod}(#1, 2()), 0());
+                           eq({fn.mod}(#2, 2()), 1())];
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [1; 1]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [1; 0]}(#1, #2, #4)];
+                           {srel.sharded edge 2 [true; true] [1; 0]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 1()); eq({fn.mod}(#1, 2()), 1());
+                           eq({fn.mod}(#2, 2()), 0())];
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [1; 1]}(#0, #1, #3);
-                           {srel.sharded edge 2 [true; true] [1; 1]}(#1, #2, #4)]]).
+                           {srel.sharded edge 2 [true; true] [1; 1]}(#1, #2, #4);
+                           eq({fn.mod}(#0, 2()), 1()); eq({fn.mod}(#1, 2()), 1());
+                           eq({fn.mod}(#2, 2()), 1())]]).
     Proof. vm_compute. reflexivity. Abort.
   End shard.
 End examples.
