@@ -72,7 +72,8 @@ End NattifyExprvars.
 Module fn.
   Variant fn : fnT :=
   | add
-  | mod.
+  | mod
+  | const (n : nat).
 
   Scheme Boolean Equality for fn.
   #[export] Instance eqb : Eqb fn := fn_beq.
@@ -194,12 +195,17 @@ Module rewrite.
       {| clause.rel := new_relname num_shards idxs expr_to_shard c;
         clause.args := c.(clause.args) |}.
 
-    Definition index_rels_of_rule num_shards (idxs : rel -> option (list bool)) (expr_to_shard : expr -> shard_id) (r : impl_rule) :=
+    Definition index_rels_of_rule num_shards (idxs : rel -> option (list bool)) (expr_tbl : list expr) (expr_to_shard : expr -> shard_id) (r : impl_rule) :=
       {| impl_rule.concls := map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.concls);
-        impl_rule.hyps := map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.hyps); |}.
+        impl_rule.hyps :=
+          map (index_rel_of_clause num_shards idxs expr_to_shard) r.(impl_rule.hyps) ++
+          map (fun e =>
+                 {| clause.rel := srel.eq;
+                   clause.args := [e; expr.app (fn.const (expr_to_shard e)) []] |})
+          expr_tbl; |}.
 
     Definition apply_shard_pat (idxs : rel -> option (list bool)) (num_shards : nat) (expr_tbl : list expr) (shard_asmt : partial_map expr_id arith) (r : impl_rule) : list impl_rule :=
-      map (fun shard_pat => index_rels_of_rule num_shards idxs (fun e => get_or_default shard_pat (unwrap_or_default (index_of e expr_tbl))) r) (substns shard_asmt num_shards).
+      map (fun shard_pat => index_rels_of_rule num_shards idxs expr_tbl (fun e => get_or_default shard_pat (unwrap_or_default (index_of e expr_tbl))) r) (substns shard_asmt num_shards).
 
     Definition do_shard_rule num_shards idxs r :=
       let expr_tbl := sharded_exprs_of_rule idxs r in
@@ -356,6 +362,6 @@ Module examples.
                      [{path2}(#0, #2, {fn.add}(#3, #4))]
                        :- [{srel.sharded edge 2 [true; true] [1; 1]}(#0, #1, #3);
                            {srel.sharded edge 2 [true; true] [1; 1]}(#1, #2, #4)]]).
-    Proof. reflexivity. Abort.
+    Proof. vm_compute. reflexivity. Abort.
   End shard.
 End examples.
