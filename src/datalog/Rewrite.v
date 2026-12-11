@@ -79,6 +79,12 @@ Module fn.
   #[export] Instance eqb : Eqb fn := fn_beq.
   #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
 End fn. Export (hints) fn. Abbreviation fn := fn.fn.
+
+Module notations.
+  Notation "'eq'" := srel.eq (in custom datalog_rel at level 0).
+  Notation "n" := (fn.const n) (in custom datalog_fn at level 0, n bigint).
+End notations.
+
 #[local] Existing Instance fn.
 
 #[local] Instance nat_var : exprvarT := nat.
@@ -278,6 +284,7 @@ Module rewrite.
 End rewrite. Abbreviation rewrite := rewrite.rewrite.
 
 Module examples.
+  Import notations.
   #[local] Instance no_agg : aggregatorT := Empty_set.
   #[local] Instance expr_map T : map.map expr T := assoc_list_map.map T.
 
@@ -309,10 +316,10 @@ Module examples.
     Example use_the_inline :
       the_inline inline_example =
         impl_rules:([[{path4}(#1, #10, {fn.add}(#4, #12))]
-                       :- [{edge}(#2, #0, #5); {edge}(#0, #3, #6); {srel.eq}(#1, #2);
-                           {srel.eq}(#8, #3); {srel.eq}(#4, {fn.add}(#5, #6)); {edge}(#9, #7, #13);
-                           {edge}(#7, #11, #14); {srel.eq}(#8, #9); {srel.eq}(#10, #11);
-                           {srel.eq}(#12, {fn.add}(#13, #14))]]).
+                       :- [{edge}(#2, #0, #5); {edge}(#0, #3, #6); eq(#1, #2);
+                           eq(#8, #3); eq(#4, {fn.add}(#5, #6)); {edge}(#9, #7, #13);
+                           {edge}(#7, #11, #14); eq(#8, #9); eq(#10, #11);
+                           eq(#12, {fn.add}(#13, #14))]]).
     Proof. reflexivity. Abort.
 
     Definition the_inline' := rewrite.apply_list [rewrite.inline path2; rewrite.dead_elim; rewrite.subst_eqs].
