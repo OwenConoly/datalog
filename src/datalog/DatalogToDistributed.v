@@ -105,15 +105,16 @@ Section __.
     symmetry. apply is_input_graph_senders. assumption.
   Qed.
 
-  (* Lemma knows_fact_inputs_source_interp inputs c  : *)
-  (*   safe_output graph_senders input_source inputs -> *)
-  (*   knows_fact graph_senders inputs c -> *)
-  (*   claim.interp input_source c inputs. *)
-  (* Proof. *)
-  (*   intros Hinputs Hf. cbv [claim.interp]. Print claim.interp. *)
-  (*   eapply knows_fact_senders_ext; [eassumption|]. *)
-  (*   apply is_input_graph_senders. *)
-  (*   Search knows_fact. cbv [safe_output] in Hinputs. Print safe_output. Print knows_fact. cbv [knows_fact] in Hf. *)
+  Lemma knows_fact_inputs_source_interp inputs c  :
+    safe_output graph_senders input_source inputs ->
+    knows_fact graph_senders inputs c ->
+    claim.interp input_source c inputs.
+  Proof.
+    intros Hinputs Hf. cbv [claim.interp]. Print claim.interp.
+    eapply knows_fact_senders_ext; [eassumption|].
+    apply is_input_graph_senders.
+
+    Search knows_fact. cbv [safe_output] in Hinputs. Print safe_output. Print knows_fact. cbv [knows_fact] in Hf.
 
   Lemma input_claims_claim_holds_at_source inputs src c :
     input_claims claim.interp inputs (src, c) ->
@@ -302,21 +303,23 @@ Section __.
     program.interp p (knows_fact graph_senders inputs) f.
   Proof. Abort.
 
-  Definition distributed_sat_everywhere inputs f :=
-    match f with
-    | fact.normal nf => exists src, distributed_sat inputs (src, fact.normal nf)
-    | fact.meta mf => Forall (fun src => distributed_sat inputs (src, fact.meta mf)) (graph_senders (meta_fact.rel mf))
-    end.
+  (*satisfying a fact, as opposed to satisfying a claim*)
+  Definition distributed_sat_fact inputs f :=
+    exists cs,
+      Forall (distributed_sat inputs) cs /\
+        guaranteed_by_claims graph_prog is_input cs f.
 
   Lemma distr_sat_input inputs f :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     knows_fact graph_senders inputs f ->
-    distributed_sat_everywhere inputs f.
+    distributed_sat_fact inputs f.
   Proof.
-    intros Hinps Hf. destruct f; simpl in *.
-    - exists input_source. apply pftree.leaf. simpl. assumption.
-    - destruct (is_input (meta_fact.rel m)) eqn:E.
-      + rewrite is_input_graph_senders by assumption. constructor; [|constructor].
+    intros Hinps Hf. destruct (is_input (fact.rel f)) eqn:E.
+    - eexists [(input_source, _)]. split.
+      + repeat constructor. simpl. Search knows_fact claim.interp.
+      split; [|eauto]. constructor; [|constructor].
+      apply pftree.leaf. simpl. assumption.
+    - + eexists [(input_source, _)]. simpl. cbv [distributed_sat_fact]. rewrite is_input_graph_senders by assumption. constructor; [|constructor].
         apply pftree.leaf. eapply knows_fact_senders_ext; [eassumption|]. apply is_input_graph_senders.
         assumption.
       + apply knows_meta_fact_done_from_senders in Hf. eapply Forall_impl; [eassumption|].
@@ -327,11 +330,24 @@ Section __.
   Lemma layout_complete inputs f :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     program.interp p (knows_fact graph_senders inputs) f ->
-    distributed_sat_everywhere inputs f.
+    distributed_sat_fact inputs f.
   Proof.
     intros Hinps. induction 1.
-    - apply distr_sat_input; assumption.
-    -
+    - rename x into f.
+      cbv [distributed_sat_fact]. exists [(input_source, f)]. apply distr_sat_input; assumption.
+    - rename x into f. invert H.
+      + fwd. simpl. apply Hlayout_normal in H2p0. fwd. eexists (node_source n).
+        eapply pftree.step.
+        -- cbv [combines_at_src]. do 2 eexists. split; [reflexivity|].
+           cbv [combines]. eexists. split.
+           ++ constructor. apply Exists_exists. eauto.
+           ++ Print guaranteed_by_claims.
+           Print combines.
+           simpl.
+
+        Print combines.
+
+      cbv [program.interp_step] in H.
 
 
 
