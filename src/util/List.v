@@ -406,6 +406,18 @@ Section Forall.
     exists ys, Forall2 R xs ys.
   Proof. induction 1; fwd; eauto. Qed.
 
+  Lemma Forall_exists_fun {eqbA : Eqb A} {eqbA_ok : Eqb_ok eqbA} (R : A -> B -> Prop) (d : B) xs :
+    Forall (fun x => exists y, R x y) xs ->
+    exists f, Forall (fun x => R x (f x)) xs.
+  Proof.
+    induction 1 as [|a xs Ha _ IH].
+    - exists (fun _ => d). constructor.
+    - destruct Ha as [y Hy]. destruct IH as [f Hf]. exists (fun_put f a y). constructor.
+      + cbv [fun_put]. destr (eqb a a); [assumption | congruence].
+      + eapply Forall_impl; [|exact Hf]. intros x Hx. cbv [fun_put].
+        destr (eqb x a); [subst; assumption | assumption].
+  Qed.
+
   Lemma Forall2_exists_r_map (R : A -> B -> Prop) (R' : A -> C -> Prop) (g : C -> B) xs ys :
     Forall2 R xs ys ->
     (forall x y, R x y -> exists z, y = g z /\ R' x z) ->
