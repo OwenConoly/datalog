@@ -1895,6 +1895,11 @@ Section misc.
     intros. apply H. apply in_concat. eauto.
   Qed.
 
+  Lemma incl_concat_r (y : list A) (ys : list (list A)) :
+    In y ys ->
+    incl y (concat ys).
+  Proof. intros Hy x Hx. apply in_concat. eauto. Qed.
+
   Lemma incl_flat_map_r (f : A -> list B) x xs :
     In x xs ->
     incl (f x) (flat_map f xs).

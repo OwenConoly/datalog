@@ -320,12 +320,39 @@ Section __.
           -- intros (_ & _ & []).
   Qed.
 
+  Lemma distr_sat_of_distr_sat_fact inputs hyps n f :
+    Forall (distributed_sat_fact inputs) hyps ->
+    program.interp_step (graph_prog n) f hyps ->
+    distributed_sat inputs (node_source n, f).
+  Proof.
+    intros Hhyps Hstep. cbv [distributed_sat_fact] in Hhyps. apply Forall_exists_r_Forall2 in Hhyps.
+    fwd. eapply pftree.step with (l := concat ys).
+    - cbv [combines_at_src]. do 2 eexists. split; [reflexivity|]. cbv [combines]. eexists.
+      split; [eassumption|]. apply Forall2_forget_r in Hhyps. eapply Forall_impl; [eassumption|].
+      simpl. intros. fwd. eapply guaranteed_by_claims_incl; [eassumption|]. apply incl_concat_r. assumption.
+    - apply Forall_concat. apply Forall2_forget_l in Hhyps. eapply Forall_impl; [eassumption|].
+      simpl. intros. fwd. assumption.
+  Qed.
+
   Lemma guaranteed_by_claims_complete inputs hyps f :
     Forall (distributed_sat_fact inputs) hyps ->
     program.interp_step p f hyps ->
     distributed_sat_fact inputs f.
   Proof.
-    intros Hhyps Hstep. cbv [distributed_sat_fact]. Print claim_holds_at_node.
+    intros Hhyps Hstep. cbv [distributed_sat_fact]. destruct f as [nf|mf].
+    - invert Hstep. fwd. apply Hlayout_normal in H0p0. fwd. exists [(node_source n, fact.normal nf)]. split.
+      + constructor; [|constructor]. eapply distr_sat_of_distr_sat_fact; try eassumption.
+        constructor. eauto.
+      + simpl. eauto.
+    -
+
+    Print program.interp_step. Print rule.one_step_derives. Print meta_rule.interp.
+    Definition meta_guaranteed_by_some_claims :
+      program.interp_step p (fact.meta mf) hyps ->
+      exists cs,
+        guaranteed_by_claims R_senders is_input cs f
+
+    Print Distributed.distributed_sat. Print graph_sat. Print combines. Print Print claim_holds_at_node.
     Print guaranteed_by_claims.
     (forall x, P x -> In x l) ->
 
