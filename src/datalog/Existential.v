@@ -49,10 +49,7 @@ Module existential.
 
     Definition meta_rule_interp prog (r : meta_rule) mf hyps :=
       meta_rule.pattern_interp r mf.(meta_fact.pattern) (map meta_fact.pattern hyps) /\
-        forall nf,
-          fact_pattern.matches mf.(meta_fact.pattern) nf ->
-          fset.contains mf.(meta_fact.set) nf.(normal_fact.args) <->
-            one_step_derives prog hyps nf.
+        meta_fact.consistent_with mf (one_step_derives prog hyps).
 
     Variant interp_step (p : program) : fact -> list fact -> Prop :=
       | rule_step f hyps :
@@ -99,7 +96,7 @@ Module existential.
       Forall rule.is_bottomup prog ->
       meta_rule_interp prog r mf hyps <-> meta_rule.interp prog r mf hyps.
     Proof.
-      intros Hbu. cbv [meta_rule_interp meta_rule.interp].
+      intros Hbu. cbv [meta_rule_interp meta_rule.interp meta_fact.consistent_with].
       setoid_rewrite one_step_derives_bottomup; [reflexivity|assumption].
     Qed.
 

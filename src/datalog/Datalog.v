@@ -462,6 +462,23 @@ Module meta_fact.
       rewrite contains_mk. cbv [fset.contains]. intuition auto using contains_matches.
     Qed.
 
+    Lemma consistent_with_subset mf S S' :
+      consistent_with mf S ->
+      (forall nf, fact_pattern.matches mf.(pattern) nf -> S' nf -> S nf) ->
+      exists vals, consistent_with (mk mf.(pattern) vals) S'.
+    Proof.
+      intros H HS.
+      destruct (filter_Prop (fun args => S' {| normal_fact.rel := rel mf; normal_fact.args := args |})
+                  (map.keys mf.(set))) as [vals Hvals].
+      exists vals. intros [R args] Hm. rewrite contains_mk, Hvals.
+      pose proof Hm as [HR Hargs]. simpl in HR, Hargs. subst R. split.
+      - intros (_ & _ & HS'). exact HS'.
+      - intros HS'. ssplit.
+        + exact Hargs.
+        + apply (H _ Hm), HS; assumption.
+        + exact HS'.
+    Qed.
+
     Lemma in_normal_facts mf nf :
       In nf (normal_facts mf) <-> matches mf nf.
     Proof.
@@ -994,10 +1011,7 @@ Module meta_rule.
 
     Definition interp prog r mf hyps :=
       pattern_interp r mf.(meta_fact.pattern) (map meta_fact.pattern hyps) /\
-        forall nf,
-          fact_pattern.matches mf.(meta_fact.pattern) nf ->
-          fset.contains mf.(meta_fact.set) nf.(normal_fact.args) <->
-            rule.one_step_derives prog hyps nf.
+        meta_fact.consistent_with mf (rule.one_step_derives prog hyps).
 
     Definition concl_rels (r : meta_rule) :=
       map clause_pattern.rel r.(concls).
@@ -1067,8 +1081,8 @@ Module meta_rule.
       { intros nf Hmatch Hpat. rewrite <- (proj1 Hmatch).
         eauto using pattern_interp_concl_relname_in. }
       split; intros [Hpat Hset]; (split; [exact Hpat|]); intros nf Hmatch.
-      - rewrite Hset by assumption. apply H. eauto.
-      - rewrite Hset by assumption. symmetry. apply H. eauto.
+      - rewrite (Hset nf Hmatch). apply H. eauto.
+      - rewrite (Hset nf Hmatch). symmetry. apply H. eauto.
     Qed.
 
     Lemma interp_app p1 p2 r mf hyps :
@@ -1555,7 +1569,7 @@ Module program.
       intros Hinp Hvalid Hex Hcons Hagree Hderiv.
       rewrite Exists_exists in Hex. destruct Hex as [mr [Hmr [Hpat Hset]]].
       cbv [meta_fact.consistent_with fact.normal_subset]. intros nf Hmatch.
-      rewrite Hset by assumption. eapply one_step_derives_iff; eassumption.
+      rewrite (Hset nf Hmatch). eapply one_step_derives_iff; eassumption.
     Qed.
 
     Lemma one_step_derives_mhyps p mh1 mh2 mr2 pat2 nf :
@@ -1597,7 +1611,7 @@ Module program.
       rewrite (Hlie _ Hmf1 nf Hm1).
       pose proof Hmf2 as Hrel. apply interp_step_meta_concl_relname_in in Hrel.
       invert Hmf2. apply Exists_exists in H0. destruct H0 as (mr & _ & _ & Hset).
-      rewrite Hset by assumption. cbv [fact_pattern.matches meta_fact.rel] in *. fwd.
+      rewrite (Hset nf Hm2). cbv [fact_pattern.matches meta_fact.rel] in *. fwd.
       split; intros H; exfalso.
       - eapply Hnormal; [exact H|]. rewrite <- Hm2p0. assumption.
       - cbv [rule.one_step_derives] in H. fwd. eapply Hmeta; [exact Hmf1|]. rewrite Hm1p0.
@@ -1643,7 +1657,7 @@ Module program.
             apply (IH (fact.meta mhyp1) (fact.meta mhyp2));
               [apply Hxp1 | apply Hzp1]; apply in_map; assumption. }
           destruct H0p1 as [Hpat1 Hset1]. destruct H1p1 as [Hpat2 Hset2].
-          rewrite Hset1, Hset2 by assumption.
+          rewrite (Hset1 nf Hm1), (Hset2 nf Hm2).
           split; intros Hd.
           * eapply one_step_derives_mhyps in Hvalid.
             3: exact Hpat2. all: eassumption.

@@ -168,7 +168,7 @@ Section __.
   Proof.
     intros Hinps (hyps & Hstep & Hhyps) Hnf. invert Hstep.
     apply Exists_exists in H0. destruct H0 as (mr & Hmr & Hpat & Hset).
-    rewrite Hset by assumption. clear Hset. rewrite List.Forall_map in Hhyps.
+    rewrite (Hset nf Hnf). clear Hset. rewrite List.Forall_map in Hhyps.
     assert (Hcons : Forall (fun mhyp => meta_fact.consistent_with mhyp
                        (fact.normal_subset (program.interp p (knows_fact graph_senders inputs)))) hyps0).
     { eapply Forall_impl; [exact Hhyps|]. intros mhyp Hmhyp.
@@ -358,24 +358,10 @@ Section __.
         eapply meta_rule.interp_concl_relname_in. eassumption. }
       destruct Hsenders as [senders Hsenders].
       assert (Forall (fun n => exists vals, meta_rule.interp (program.rules (graph_prog n)) r (meta_fact.mk (meta_fact.pattern mf) vals) hyps0) senders) as Hcs.
-      { apply Forall_forall. intros n Hn.
-        assert (exists subset, forall x, In x subset <->
-                                 In x (map.keys (meta_fact.set mf)) /\
-                                   rule.one_step_derives (program.rules (graph_prog n)) hyps0
-                                                         {| normal_fact.rel := meta_fact.rel mf;
-                                                           normal_fact.args := x |})
-        as [subset Hsubset].
-        { apply filter_Prop. }
-        exists subset.
-        cbv [meta_rule.interp] in *. simpl. fwd.
-        split; [eassumption|]. intros. rewrite meta_fact.contains_to_canonical_set.
-        rewrite Hsubset. replace (normal_fact.mk _ _) with nf.
-        2: { cbv [fact_pattern.matches] in H. fwd. cbv [meta_fact.rel]. rewrite Hp0. destruct nf; reflexivity. }
-        split; intros; fwd; auto. cbv [fact_pattern.matches] in H. fwd. ssplit; auto.
-        apply H0p1p1.
-        { cbv [fact_pattern.matches]. auto. }
-        eapply rule.one_step_derives_incl; [|eassumption].
-        intros r' Hr'. apply Hlayout_normal. eauto. }
+      { apply Forall_forall. intros n Hn. destruct H0p1 as [Hpat Hcons].
+        eapply meta_fact.consistent_with_subset in Hcons.
+        2: { intros nf _. apply rule.one_step_derives_incl. intros r' Hr'. apply Hlayout_normal. eauto. }
+        destruct Hcons as [vals Hvals]. exists vals. split; [exact Hpat | exact Hvals]. }
       apply Forall_exists_fun with (d := []) in Hcs. destruct Hcs as [vals_of Hcs].
       exists (map (fun n => (node_source n, fact.meta (meta_fact.mk (meta_fact.pattern mf) (vals_of n)))) senders).
       split.
