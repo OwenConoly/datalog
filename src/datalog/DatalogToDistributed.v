@@ -310,8 +310,8 @@ Section __.
     intros Hinputs. intros Hc. cbv [claim_holds_at_source] in Hc.
     destruct src as [n|].
     2: { apply pftree.leaf. simpl. assumption. }
-
-      fail.
+    cbv [claim_holds_at_node] in Hc. fwd.
+    Fail fail.
   Abort.
 
   Lemma layout_complete_out inputs f :
