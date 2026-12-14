@@ -12,10 +12,6 @@ Section __.
   Context (p : program).
   Context (Hmeta_rules : program.meta_rules_valid p).
   Context (Hp_good : Forall (fun R => is_input R = false) (program.concl_rels p)).
-  Context (p_unstupid :
-            forall R,
-              In R (program.hyp_rels p) ->
-              In R (program.normal_concl_rels p) \/ is_input R = true).
 
   Context {node : nodeT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
 
@@ -156,18 +152,6 @@ Section __.
     - right. eauto.
   Qed.
 
-  Lemma some_senders R :
-    In R (program.hyp_rels p) ->
-    graph_senders R <> [].
-  Proof.
-    intros H. apply p_unstupid in H. cbv [graph_senders]. simpl.
-    destruct (is_input R); try congruence. destruct H as [H|H]; [|discriminate].
-    cbv [program.normal_concl_rels] in H. apply in_flat_map in H. fwd.
-    apply Hlayout_normal in Hp0. fwd. eapply filter_not_nil with (x := node_source _).
-    - apply in_map. apply Fin.all_Full.
-    - apply inb_true_iff, in_flat_map. eauto.
-  Qed.
-
   Lemma derived_somewhere hyps nf :
     rule.one_step_derives (program.rules p) hyps nf <->
       exists n,
@@ -207,17 +191,29 @@ Section __.
       rewrite Forall_forall in Hhyps. auto.
   Qed.
 
+  About knows_meta_fact.
+
   Lemma guaranteed_by_claims_sound hyps inputs f :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
     guaranteed_by_claims graph_prog is_input hyps f ->
-    graph_senders (fact.rel f) <> [] ->
     pftree (program.interp_step p) (knows_fact graph_senders inputs) f.
   Proof.
-    intros Hinps Hhyps Hf HR. cbv [guaranteed_by_claims] in Hf. destruct f.
+    intros Hinps Hhyps Hf. cbv [guaranteed_by_claims] in Hf. destruct f.
     { fwd. rewrite Forall_forall in Hhyps. specialize (Hhyps _ Hf). simpl in Hhyps.
       eapply claim_holds_at_source_pftree. eassumption. }
-    fwd. apply neq_nil_iff_exists_in in HR. fwd. pose proof HR as Hx.
+    fwd.
+    assert (HR: graph_senders (meta_fact.rel m) = [] \/ graph_senders (meta_fact.rel m) <> []).
+    { destruct (graph_senders _); simpl; auto. right. congruence. }
+    destruct HR as [HR|HR].
+    { apply pftree.leaf.
+      apply knows_meta_fact_no_senders.
+      - assumption.
+      - eapply meta_fact.consistent_with_ext; [eassumption|]. simpl. intros. split; try contradiction.
+        intros. fwd. rewrite HR in *. simpl in *. contradiction.
+      - eapply Forall_impl; [eassumption|]. simpl. intros msg Hmsg H'. rewrite H' in Hmsg.
+        cbv [graph_senders] in HR. simpl in HR. rewrite Hmsg in HR. discriminate HR. }
+    apply neq_nil_iff_exists_in in HR. fwd. pose proof HR as Hx.
     rewrite Forall_forall in Hhyps. pose proof (fun s Hs => Hhyps (_, _) (Hfp0 s Hs)) as Hfp0'.
     clear Hhyps Hfp0 hyps. simpl in Hfp0'.
     apply Hfp0' in HR.
@@ -283,7 +279,7 @@ Section __.
     cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
     eapply Forall_impl.
     { apply Forall_and; [exact Hp1p1|]. eapply program.interp_step_hyp_relname_in. eassumption. }
-    simpl. intros. fwd. eapply guaranteed_by_claims_sound; try eassumption. apply some_senders. eapply hyp_rels_incl. eassumption.
+    simpl. intros. fwd. eapply guaranteed_by_claims_sound; eassumption.
   Qed.
 
   Lemma layout_sound inputs src c :

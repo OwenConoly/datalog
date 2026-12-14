@@ -200,6 +200,22 @@ Section __.
         name = src /\ Existsn_le (message.matches pat) cnt fs) /\
       (forall nf, In (message.normal nf) fs -> In name (R_senders nf.(normal_fact.rel))).
 
+  Lemma knows_meta_fact_no_senders mf inputs :
+    R_senders (meta_fact.rel mf) = [] ->
+    meta_fact.consistent_with mf (fun _ => False) ->
+    Forall (fun msg => message.rel msg <> meta_fact.rel mf) inputs ->
+    knows_meta_fact inputs mf.
+  Proof.
+    intros Hs Hc. cbv [knows_meta_fact]. exists O. ssplit.
+    - rewrite Hs. cbv [expects_num_facts]. exists []. simpl. auto.
+    - apply Forall_not_Existsn_0. eapply Forall_impl; [eassumption|].
+      { simpl. intros x HR Hpat. cbv [message.matches] in Hpat. apply HR. destruct x; try contradiction.
+        cbv [fact_pattern.matches] in Hpat. fwd. symmetry. assumption. }
+    - eapply meta_fact.consistent_with_ext; [eassumption|].
+      simpl. intros. split; try contradiction. cbv [knows_normal_fact]. rewrite Forall_forall in H.
+      intros Hnf. apply H in Hnf. simpl in Hnf. cbv [fact_pattern.matches] in *. fwd. auto.
+  Qed.
+
   Lemma safe_output_mono : multiset_monotone_dec safe_output.
   Proof.
     cbv [multiset_monotone_dec safe_output]. intros ? ? H1 H2. fwd.
