@@ -53,7 +53,7 @@ Section __.
 
   Definition claim_holds_at_source inputs (c : claim) (s : source) :=
     match s with
-    | input_source => knows_fact graph_senders inputs c
+    | input_source => claim.interp input_source c inputs
     | node_source n => claim_holds_at_node inputs c n
     end.
 
@@ -109,24 +109,23 @@ Section __.
     symmetry. apply is_input_graph_senders. assumption.
   Qed.
 
-  Lemma knows_fact_inputs_source_interp inputs c  :
-    safe_output graph_senders input_source inputs ->
-    knows_fact graph_senders inputs c ->
-    claim.interp input_source c inputs.
-  Proof.
-    intros Hinputs Hf. cbv [claim.interp]. Print claim.interp.
-    eapply knows_fact_senders_ext; [eassumption|].
-    apply is_input_graph_senders.
-    Search knows_fact. cbv [safe_output] in Hinputs. Print safe_output. Print knows_fact. cbv [knows_fact] in Hf.
+  (* Lemma knows_fact_inputs_source_interp inputs c  : *)
+  (*   safe_output graph_senders input_source inputs -> *)
+  (*   knows_fact graph_senders inputs c -> *)
+  (*   claim.interp input_source c inputs. *)
+  (* Proof. *)
+  (*   intros Hinputs Hf. cbv [claim.interp]. Print claim.interp. *)
+  (*   eapply knows_fact_senders_ext; [eassumption|]. *)
+  (*   apply is_input_graph_senders. *)
+  (*   Search knows_fact. cbv [safe_output] in Hinputs. Print safe_output. Print knows_fact. cbv [knows_fact] in Hf. *)
 
-    Lemma input_claims_claim_holds_at_source inputs src c :
+  Lemma input_claims_claim_holds_at_source inputs src c :
     input_claims claim.interp inputs (src, c) ->
-    Forall (fun f => is_input (message.rel f) = true) inputs ->
     claim_holds_at_source inputs c src.
   Proof.
-    intros H Hsafe. destruct src as [n | ]; cbn [input_claims claim_holds_at_source] in *.
+    intros H. destruct src as [n | ]; cbn [input_claims claim_holds_at_source] in *.
     - exfalso. eapply claim.interp_nil. exact H.
-    - apply interp_input_source_knows_fact; assumption.
+    - assumption.
   Qed.
 
   Lemma claim_holds_at_node_pftree inputs f n :
@@ -223,7 +222,8 @@ Section __.
     clear Hhyps Hfp0 hyps. simpl in Hfp0'.
     apply Hfp0' in HR.
     cbv [claim_holds_at_source] in HR. destruct x as [n|].
-    2: { apply pftree.leaf. eassert (fact.meta _ = _) as ->. 2: eassumption.
+    2: { apply pftree.leaf. eassert (fact.meta _ = _) as ->.
+         2: { apply interp_input_source_knows_fact; eassumption. }
          f_equal. apply meta_fact.eq_of_agree; [reflexivity|].
          apply filter_In in Hx. fwd. intros nf Hm _.
          rewrite (Hfp1 nf Hm), meta_fact.contains_mk, is_input_graph_senders by assumption. split.
@@ -313,11 +313,9 @@ Section __.
   Proof.
     intros Hinputs. intros Hc. cbv [claim_holds_at_source] in Hc.
     destruct src as [n|].
-    2: { apply pftree.leaf. simpl. Print claim.interp.
-         knows_fact graph_senders inputs c
+    2: { apply pftree.leaf. simpl. assumption. }
 
       fail.
-    Print claim_holds_at_source. Print claim_holds_at_node.
   Abort.
 
   Lemma layout_complete_out inputs f :
