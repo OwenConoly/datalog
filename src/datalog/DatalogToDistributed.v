@@ -344,7 +344,14 @@ Section __.
       + constructor; [|constructor]. eapply distr_sat_of_distr_sat_fact; try eassumption.
         constructor. eauto.
       + simpl. eauto.
-    -
+    - invert Hstep. fwd. rename x into r. Print meta_rule.interp.
+      assert (exists ns, graph_senders (meta_fact.rel mf) = map node_source ns).
+      { admit. }
+      assert (Forall (fun n => exists mfn, meta_rule.interp (program.rules (graph_prog n)) r mfn hyps0) (graph_senders (meta_fact.rel mf))).
+
+      Definition claim_of (n : node) (s : list value) :=
+        meta_fact.mk mf.(meta_fact.pattern) s.
+
 
     Print program.interp_step. Print rule.one_step_derives. Print meta_rule.interp.
     Definition meta_guaranteed_by_some_claims :
