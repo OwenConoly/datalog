@@ -105,17 +105,6 @@ Section __.
     symmetry. apply is_input_graph_senders. assumption.
   Qed.
 
-  Lemma knows_fact_inputs_source_interp inputs c  :
-    safe_output graph_senders input_source inputs ->
-    knows_fact graph_senders inputs c ->
-    claim.interp input_source c inputs.
-  Proof.
-    intros Hinputs Hf. cbv [claim.interp]. Print claim.interp.
-    eapply knows_fact_senders_ext; [eassumption|].
-    apply is_input_graph_senders.
-
-    Search knows_fact. cbv [safe_output] in Hinputs. Print safe_output. Print knows_fact. cbv [knows_fact] in Hf.
-
   Lemma input_claims_claim_holds_at_source inputs src c :
     input_claims claim.interp inputs (src, c) ->
     claim_holds_at_source inputs c src.
@@ -316,10 +305,12 @@ Section __.
   Proof.
     intros Hinps Hf. destruct (is_input (fact.rel f)) eqn:E.
     - eexists [(input_source, _)]. split.
-      + repeat constructor. simpl. Search knows_fact claim.interp.
-      split; [|eauto]. constructor; [|constructor].
-      apply pftree.leaf. simpl. assumption.
-    - + eexists [(input_source, _)]. simpl. cbv [distributed_sat_fact]. rewrite is_input_graph_senders by assumption. constructor; [|constructor].
+      + repeat constructor. simpl. cbv [claim.interp]. eapply knows_fact_senders_ext; [eassumption|].
+        apply is_input_graph_senders. assumption.
+      + apply guaranteed_by_sole_sender. apply is_input_graph_senders. assumption.
+    - Search knows_fact is_input.
+        cbv [guaranteed_by_claims]. Search guaranteed_by_claims. About claims_of_knows_fact. fail. cbv [guaranteed_by_claims]. simpl.
+        constructor; [|constructor].
         apply pftree.leaf. eapply knows_fact_senders_ext; [eassumption|]. apply is_input_graph_senders.
         assumption.
       + apply knows_meta_fact_done_from_senders in Hf. eapply Forall_impl; [eassumption|].

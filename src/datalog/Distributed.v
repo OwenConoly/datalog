@@ -1,7 +1,7 @@
 From Stdlib Require Import List Lia Permutation.
 From coqutil Require Import OmniSmallstepCombinators.
 From Datalog Require Import Datalog Node Graph2WithIO IOGraph Smallstep List Eqb Tactics FinTypeclass.
-From coqutil Require Import Tactics Tactics.fwd Eqb.
+From coqutil Require Import Tactics Tactics.fwd Eqb Map.Interface.
 Import ListNotations.
 Import node.
 
@@ -157,6 +157,19 @@ Section Distributed.
     - destruct Hg as (s & Hin). eauto.
     - destruct Hg as (vals & Hvals & Hcons). exists vals. split; [ | exact Hcons ].
       intros s Hs. apply Hincl, Hvals, Hs.
+  Qed.
+
+  Lemma guaranteed_by_sole_sender s f :
+    R_senders (fact.rel f) = [s] ->
+    guaranteed_by_claims [(s, f)] f.
+  Proof.
+    intros Hs. destruct f as [nf | mf]; cbn [guaranteed_by_claims fact.rel] in *.
+    - exists s. left. reflexivity.
+    - exists (fun _ => map.keys mf.(meta_fact.set)). rewrite Hs. split.
+      + intros s' [<- | []]. left. rewrite meta_fact.mk_keys. reflexivity.
+      + intros nf _. split.
+        * intros Hin. exists s. split; [ left; reflexivity | exact Hin ].
+        * intros (_ & _ & Hin). exact Hin.
   Qed.
 
   Lemma claims_Forall {A} ojs (Q : list (source * claim) -> A -> Prop) xs :
