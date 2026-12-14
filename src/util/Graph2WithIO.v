@@ -27,13 +27,27 @@ Module comp_graph.
         {| worker := st.(worker);
           trace := st.(trace);
           inbox := inps ++ st.(inbox) |}.
+
+      Definition run n (ns : node) e (ns' : node) :=
+        exists st',
+          worker_step n ns.(worker) e st' /\
+            ns' = {| worker := st';
+                    trace := e :: ns.(trace);
+                    inbox := ns.(inbox) |}.
+
+      Definition receive n (ns : node) m ns' :=
+        exists ms1 ms2,
+          ns.(inbox) = ms1 ++ m :: ms2 /\
+            run n {| worker := ns.(worker);
+                    trace := ns.(trace);
+                    inbox := ms1 ++ ms2 |} (I_event m) ns'.
     End __.
   End node. Abbreviation node := node.node.
 
   Module label.
     Variant label {message node_id} {cg : spec message node_id} :=
-    | receive (_ : node) (_ : message)
-    | run (_ : node) (_ : worker_label)
+    | receive (_ : node_id) (_ : message)
+    | run (_ : node_id) (_ : worker_label)
     | emit (_ : message).
   End label. Abbreviation label := label.label.
 
@@ -49,61 +63,43 @@ Module comp_graph.
       {| nodes := fun_put gs.(nodes) n ns';
         outbox := gs.(outbox) |}.
 
-  Definition forward_to (keep : destn -> message -> bool) (msgs : list message) (gs : graph_state) : graph_state :=
-    {| graph_nodes := fun n => enqueue (filter (keep (node_destn n)) msgs) (gs.(graph_nodes) n);
-      graph_output_queue := filter (keep output_destn) msgs ++ gs.(graph_output_queue) |}.
+    Definition forward_to (keep : destn -> message -> bool) (msgs : list message) (gs : comp_graph) : comp_graph :=
+      {| nodes := fun n => node.enqueue (filter (keep (node_destn n)) msgs) (gs.(nodes) n);
+        outbox := filter (keep output_destn) msgs ++ gs.(outbox) |}.
 
-  Definition gns_run n (ns : graph_node_state) (e : nevent) (ns' : graph_node_state) :=
-    exists st',
-      node_step n ns.(gns_node_state) e st' /\
-        ns' = {| gns_node_state := st';
-                gns_trace := e :: ns.(gns_trace);
-                gns_queue := ns.(gns_queue) |}.
+    Variant step : comp_graph -> IO_event label message -> comp_graph -> Prop :=
+    | step_input gs m :
+      step gs (I_event m) (forward_to (forward input_source) [m] gs)
+    | step_run n gs ns' lbl outs :
+      node.run n (gs.(nodes) n) (O_event lbl outs) ns' ->
+      step gs (O_event (label.run n lbl) []) (forward_to (forward (node_source n)) outs (put_node gs n ns'))
+    | step_receive gs n m ns' :
+      node.receive n (gs.(nodes) n) m ns' ->
+      step gs (O_event (label.receive n m) []) (put_node gs n ns')
+    | step_output gs q1 m q2 :
+      gs.(outbox) = q1 ++ m :: q2 ->
+      step gs (O_event (label.emit m) [m])
+           {| nodes := gs.(nodes);
+             outbox := q1 ++ q2 |}.
 
-  Definition gns_receive n (ns : graph_node_state) m ns' :=
-    exists ms1 ms2,
-      ns.(gns_queue) = ms1 ++ m :: ms2 /\
-        gns_run n {| gns_node_state := ns.(gns_node_state);
-                    gns_trace := ns.(gns_trace);
-                    gns_queue := ms1 ++ ms2 |} (I_event m) ns'.
+    Definition outputs_at (gs : comp_graph) (t : list (IO_event label message)) (n : source) :=
+      match n with
+      | input_source => flat_map inputs_of t
+      | node_source n' => flat_map outputs_of (gs.(nodes) n').(node.trace)
+      end.
 
-  Variant graph_step : graph_state -> IO_event graph_label message -> graph_state -> Prop :=
-  | gstep_input gs m :
-    graph_step gs (I_event m) (forward_to (forward input_source) [m] gs)
-  | gstep_run n gs ns' lbl outs :
-    gns_run n (gs.(graph_nodes) n) (O_event lbl outs) ns' ->
-    graph_step gs (O_event (run n lbl) []) (forward_to (forward (node_source n)) outs (put_node gs n ns'))
-  | gstep_receive gs n m ns' :
-    gns_receive n (gs.(graph_nodes) n) m ns' ->
-    graph_step gs (O_event (receive n m) []) (put_node gs n ns')
-  | gstep_output gs q1 m q2 :
-    gs.(graph_output_queue) = q1 ++ m :: q2 ->
-    graph_step gs (O_event (emit m) [m])
-               {| graph_nodes := gs.(graph_nodes);
-                 graph_output_queue := q1 ++ q2 |}.
+    Definition inputs_at (gs : comp_graph) (t : list (IO_event label message)) n :=
+      match n with
+      | output_destn => flat_map outputs_of t
+      | node_destn n' => flat_map inputs_of (gs.(nodes) n').(node.trace)
+      end.
 
-  Definition outputs_at (gs : graph_state) (t : list (IO_event graph_label message)) (n : source) :=
-    match n with
-    | input_source => flat_map inputs_of t
-    | node_source n' => flat_map outputs_of (gs.(graph_nodes) n').(gns_trace)
-    end.
-
-  Definition inputs_at (gs : graph_state) (t : list (IO_event graph_label message)) n :=
-    match n with
-    | output_destn => flat_map outputs_of t
-    | node_destn n' => flat_map inputs_of (gs.(graph_nodes) n').(gns_trace)
-    end.
-
-  Definition queue_at (gs : graph_state) d :=
-    match d with
-    | output_destn => gs.(graph_output_queue)
-    | node_destn n => (gs.(graph_nodes) n).(gns_queue)
-    end.
-
-
-
-
-
+    Definition queue_at (gs : comp_graph) d :=
+      match d with
+      | output_destn => gs.(outbox)
+      | node_destn n => (gs.(nodes) n).(node.inbox)
+      end.
+  End __.
 End comp_graph. Abbreviation comp_graph := comp_graph.comp_graph.
 
 Module logic_sem.
