@@ -392,36 +392,8 @@ Section __.
   Proof.
     intros Hinps. induction 1.
     - apply distr_sat_input; assumption.
-    - rename x into f.
-
-      invert H.
-      + fwd. simpl. apply Hlayout_normal in H2p0. fwd. cbv [distributed_sat_fact].
-        eapply pftree.step.
-        -- cbv [combines_at_src]. do 2 eexists. split; [reflexivity|].
-           cbv [combines]. eexists. split.
-           ++ constructor. apply Exists_exists. eauto.
-           ++ Print guaranteed_by_claims.
-           Print combines.
-           simpl.
-
-        Print combines.
-
-      cbv [program.interp_step] in H.
-
-
-
-  Lemma layout_complete inputs src c :
-    Forall (fun f => is_input (message.rel f) = true) inputs ->
-    claim_holds_at_source inputs c src ->
-    distributed_sat inputs (src, c).
-  Proof.
-    intros Hinputs. intros Hc. cbv [claim_holds_at_source] in Hc.
-    destruct src as [n|].
-    2: { apply pftree.leaf. simpl. assumption. }
-    cbv [claim_holds_at_node] in Hc. fwd.
-
-    Fail fail.
-  Abort.
+    - eapply guaranteed_by_claims_complete; eassumption.
+  Qed.
 
   Lemma layout_complete_out inputs f :
     program.interp p (knows_fact graph_senders inputs) f ->
