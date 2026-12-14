@@ -1428,6 +1428,16 @@ Section Existsn.
       + exists n. apply Existsn_no; assumption.
   Qed.
 
+  Lemma filter_Prop l :
+    exists l', forall x, In x l' <-> In x l /\ P x.
+  Proof.
+    induction l as [|a l IH].
+    - exists []. simpl. tauto.
+    - destruct IH as (l' & Hl'). destruct (classic (P a)).
+      + exists (a :: l'). intros x. simpl. rewrite Hl'. intuition (subst; auto).
+      + exists l'. intros x. simpl. rewrite Hl'. intuition (subst; contradiction).
+  Qed.
+
   Lemma Existsn_length_filter (f : T -> bool) l :
     (forall x, Reflects (P x) (f x)) ->
     Existsn (length (filter f l)) l.

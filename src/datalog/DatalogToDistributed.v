@@ -1,7 +1,7 @@
 From Stdlib Require Import List.
 From coqutil Require Import Eqb Tactics Tactics.fwd.
 From Datalog Require Import Map Datalog Pftree Node Smallstep Graph2WithIO IOGraph List Distributed Tactics FinTypeclass.
-From coqutil Require Import Semantics.OmniSmallstepCombinators.
+From coqutil Require Import Semantics.OmniSmallstepCombinators Map.Interface.
 
 Import ListNotations.
 Import node.
@@ -67,6 +67,13 @@ Section __.
     apply in_flat_map. eexists. split.
     { apply Hlayout_normal. eauto. }
     assumption.
+  Qed.
+
+  Lemma not_input_graph_senders R :
+    is_input R = false ->
+    exists ns, graph_senders R = map node_source ns.
+  Proof.
+    cbv [graph_senders Fin.all]. simpl. intros H. rewrite H, filter_map_swap. eauto.
   Qed.
 
   Definition inputs_ok inputs :=
@@ -344,10 +351,41 @@ Section __.
       + constructor; [|constructor]. eapply distr_sat_of_distr_sat_fact; try eassumption.
         constructor. eauto.
       + simpl. eauto.
-    - invert Hstep. fwd. rename x into r. Print meta_rule.interp.
-      assert (exists ns, graph_senders (meta_fact.rel mf) = map node_source ns).
-      { admit. }
-      assert (Forall (fun n => exists mfn, meta_rule.interp (program.rules (graph_prog n)) r mfn hyps0) (graph_senders (meta_fact.rel mf))).
+    - invert Hstep. fwd. rename x into r.
+      pose proof not_input_graph_senders as Hsenders. especialize Hsenders.
+      { rewrite Forall_forall in Hp_good. apply Hp_good.
+        eapply program.meta_rule_concl_rel_in (*TODO is this lemma worth anything or should i delete it and its friends*); try eassumption.
+        eapply meta_rule.interp_concl_relname_in. eassumption. }
+      destruct Hsenders as [senders Hsenders].
+      assert (Forall (fun n => exists mfn, meta_rule.interp (program.rules (graph_prog n)) r mfn hyps0) senders) as Hcs.
+      { apply Forall_forall. intros n Hn.
+        assert (exists subset, forall x, In x subset <->
+                                 In x (map.keys (meta_fact.set mf)) /\
+                                   rule.one_step_derives (program.rules (graph_prog n)) hyps0
+                                                         {| normal_fact.rel := meta_fact.rel mf;
+                                                           normal_fact.args := x |})
+        as [subset Hsubset].
+        { apply filter_Prop. }
+        eexists (meta_fact.mk _ subset). cbv [meta_rule.interp] in *. simpl. fwd.
+        split; [eassumption|]. intros. rewrite meta_fact.contains_to_canonical_set.
+        rewrite Hsubset. replace (normal_fact.mk _ _) with nf.
+        2: { cbv [fact_pattern.matches] in H. fwd. cbv [meta_fact.rel]. rewrite Hp0. destruct nf; reflexivity. }
+        split; intros; fwd; auto. cbv [fact_pattern.matches] in H. fwd. ssplit; auto.
+        apply H0p1p1.
+        { cbv [fact_pattern.matches]. auto. }
+        eapply rule.one_step_derives_incl; [|eassumption].
+        intros r' Hr'. apply Hlayout_normal. eauto. }
+      apply Forall_exists_r_Forall2 in Hcs. destruct Hcs as [mfs Hmfs].
+      exists (combine (map node_source senders) (map fact.meta mfs)). split.
+      + apply Forall_combine. apply Forall2_map_r. apply Forall2_map_l. Search Forall2.
+        eapply List.Forall2_impl_strong; [eassumption|]. simpl. intros n mfc Hmfc Hn _.
+        eapply distr_sat_of_distr_sat_fact; [eassumption|]. constructor. apply Exists_exists.
+        eexists. split; [|eassumption]. cbv [graph_prog_distributes_meta_rules] in Hlayout_meta.
+        eapply Hlayout_meta; try eassumption.
+        -- eapply meta_rule.interp_concl_relname_in. eassumption.
+        -- Search graph_senders. fail.
+        Search program.rules.
+          - intrso.
 
       Definition claim_of (n : node) (s : list value) :=
         meta_fact.mk mf.(meta_fact.pattern) s.
