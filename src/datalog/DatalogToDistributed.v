@@ -308,14 +308,16 @@ Section __.
       + repeat constructor. simpl. cbv [claim.interp]. eapply knows_fact_senders_ext; [eassumption|].
         apply is_input_graph_senders. assumption.
       + apply guaranteed_by_sole_sender. apply is_input_graph_senders. assumption.
-    - Search knows_fact is_input.
-        cbv [guaranteed_by_claims]. Search guaranteed_by_claims. About claims_of_knows_fact. fail. cbv [guaranteed_by_claims]. simpl.
-        constructor; [|constructor].
-        apply pftree.leaf. eapply knows_fact_senders_ext; [eassumption|]. apply is_input_graph_senders.
-        assumption.
-      + apply knows_meta_fact_done_from_senders in Hf. eapply Forall_impl; [eassumption|].
-        simpl. intros src Hsrc. exfalso. fwd. rewrite Forall_forall in Hinps. apply Hinps in Hsrc.
-        simpl in Hsrc. cbv [meta_fact.rel] in E. congruence.
+    - exists []. split; [constructor|]. rewrite Forall_forall in Hinps.
+      destruct f as [nf|mf]; simpl in *.
+      + exfalso. apply Hinps in Hf. simpl in Hf. congruence.
+      + cbv [meta_fact.rel] in E. exists (fun _ => []). split.
+        * intros s Hs. exfalso. apply knows_meta_fact_done_from_senders in Hf.
+          rewrite Forall_forall in Hf. apply Hf in Hs. fwd. apply Hinps in Hs. simpl in Hs. congruence.
+        * destruct Hf as (_ & _ & _ & Hcons). eapply meta_fact.consistent_with_ext; [exact Hcons|].
+          intros nf (Hrel & _). split.
+          -- intros Hin. exfalso. apply Hinps in Hin. simpl in Hin. congruence.
+          -- intros (_ & _ & []).
   Qed.
 
   Lemma layout_complete inputs f :
@@ -324,8 +326,7 @@ Section __.
     distributed_sat_fact inputs f.
   Proof.
     intros Hinps. induction 1.
-    - rename x into f.
-      cbv [distributed_sat_fact]. exists [(input_source, f)]. apply distr_sat_input; assumption.
+    - apply distr_sat_input; assumption.
     - rename x into f. invert H.
       + fwd. simpl. apply Hlayout_normal in H2p0. fwd. eexists (node_source n).
         eapply pftree.step.
