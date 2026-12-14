@@ -159,14 +159,12 @@ Section __.
     - eexists. split; [|eassumption]. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
   Qed.
 
-  Lemma meta_claims_ok inputs mf nf n :
+  Lemma meta_claims_ok inputs mf n :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     claim_holds_at_node inputs (fact.meta mf) n ->
-    fact_pattern.matches (meta_fact.pattern mf) nf ->
-    fset.contains mf.(meta_fact.set) nf.(normal_fact.args) <->
-      claim_holds_at_node inputs (fact.normal nf) n.
+    meta_fact.consistent_with mf (fun nf => claim_holds_at_node inputs (fact.normal nf) n).
   Proof.
-    intros Hinps (hyps & Hstep & Hhyps) Hnf. invert Hstep.
+    intros Hinps (hyps & Hstep & Hhyps) nf Hnf. invert Hstep.
     apply Exists_exists in H0. destruct H0 as (mr & Hmr & Hpat & Hset).
     rewrite (Hset nf Hnf). clear Hset. rewrite List.Forall_map in Hhyps.
     assert (Hcons : Forall (fun mhyp => meta_fact.consistent_with mhyp
@@ -187,8 +185,6 @@ Section __.
       eapply program.meta_facts_consistent; [apply good_inputs, Hinps | exact Hmeta_rules | | exact Hmf'].
       rewrite Forall_forall in Hhyps. auto.
   Qed.
-
-  About knows_meta_fact.
 
   Lemma guaranteed_by_claims_sound hyps inputs f :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
@@ -237,8 +233,8 @@ Section __.
         destruct s.
         2: { apply filter_In in H'p0. simpl in H'p0. fwd. rewrite is_input_graph_senders in Hx by assumption.
              destruct Hx as [Hx|[]]. discriminate. }
-        eapply claim_holds_at_node_pftree. rewrite <- H''.
-        2: { apply Hfp0' with (s := node_source _). eassumption. }
+        eapply claim_holds_at_node_pftree.
+        pose proof (H'' _ _ (Hfp0' _ H'p0) nf) as Hc. cbv beta in Hc. rewrite <- Hc.
         2: { simpl. assumption. }
         simpl. apply meta_fact.contains_to_canonical_set. split; [|assumption].
         destruct Hnf. assumption.
@@ -256,8 +252,8 @@ Section __.
           destruct Hnf as [Hrel _]. cbv [meta_fact.rel]. rewrite Hrel.
           eapply rule.interp_concl_relname_in. eassumption. }
         split; [assumption|].
-        apply Hfp0' in Hn0. simpl in Hn0. eapply H'' in Hn0.
-        2: { simpl. eassumption. }
+        apply Hfp0' in Hn0. simpl in Hn0. apply H'' in Hn0.
+        specialize (Hn0 nf ltac:(simpl; eassumption)).
         eassert (claim_holds_at_node _ _ _) as H'.
         2: { apply Hn0 in H'. cbv [meta_fact.matches] in H'. simpl in H'.
              apply meta_fact.contains_to_canonical_set in H'. fwd. assumption. }
@@ -374,7 +370,9 @@ Section __.
            rewrite Hsenders. apply in_map. assumption.
       + simpl. exists (fun src => match src with node_source n => vals_of n | input_source => [] end). split.
         -- intros s Hs. apply in_map_iff. rewrite Hsenders in Hs. apply in_map_iff in Hs. fwd. eauto.
-        -- Print meta_rule.interp. Print meta_fact.consistent_with.
+        -- cbv [meta_rule.interp] in H0p1. fwd. eapply meta_fact.consistent_with_ext; [eassumption|].
+           intros nf Hnf. fail.
+           Print meta_rule.interp. Print meta_fact.consistent_with.
            eexists.
         Search (exists (_ : _ -> _), _).
 
