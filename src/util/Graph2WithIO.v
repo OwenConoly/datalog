@@ -7,7 +7,7 @@ From Datalog Require Import Pftree.
 Import ListNotations.
 
 Module comp_graph.
-  Class spec (message : Type) (node_id : nodeT) :=
+  Class params (message : Type) (node_id : nodeT) :=
     { worker_state : Type;
       worker_label : Type;
       forward : source -> destn -> message -> bool;
@@ -16,7 +16,7 @@ Module comp_graph.
 
   Module node.
     Section __.
-      Context {message node_id} {cg : spec message node_id}.
+      Context {message node_id} {cg : params message node_id}.
 
       Record node :=
         { worker : worker_state;
@@ -45,14 +45,14 @@ Module comp_graph.
   End node. Abbreviation node := node.node.
 
   Module label.
-    Variant label {message node_id} {cg : spec message node_id} :=
+    Variant label {message node_id} {cg : params message node_id} :=
     | receive (_ : node_id) (_ : message)
     | run (_ : node_id) (_ : worker_label)
     | emit (_ : message).
   End label. Abbreviation label := label.label.
 
   Section __.
-    Context {message node_id} {cg : spec message node_id}.
+    Context {message node_id} {cg : params message node_id}.
     Context {node_id_eqb : Eqb node_id} {node_id_eqb_ok : Eqb_ok node_id_eqb} {node_fin : Fin.Fin node_id}.
 
     Record comp_graph :=
