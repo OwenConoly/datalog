@@ -6,109 +6,48 @@ From Datalog Require Import Pftree.
 
 Import ListNotations.
 
-Section __.
-  Context {message label : Type} {node : nodeT}.
-  Context {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_fin : Fin.Fin node}.
-  Context (forward : source -> destn -> message -> bool) {node_state : Type}.
-  Context (node_step : node -> node_state -> IO_event label message -> node_state -> Prop).
-  Abbreviation nevent := (IO_event label message).
-  Context (nodes_input_total : forall n, input_total (node_step n)).
+Module comp_graph.
+  Class spec (message : Type) (node_id : nodeT) :=
+    { worker_state : Type;
+      worker_label : Type;
+      forward : source -> destn -> message -> bool;
+      worker_step : node_id -> worker_state -> IO_event worker_label message -> worker_state -> Prop;
+      worker_init : node_id -> worker_state }.
 
-  Context {claim : Type} (interp_claim : source -> claim -> list message -> Prop).
-  Context (npred_transf : node -> list message -> claim -> Prop).
-  Context (init : node -> node_state).
-  Context (safe : source -> list message -> Prop).
-  Context (safe_mono : forall n, multiset_monotone_dec (safe n)).
-  Context (safe_nothing : forall n, safe n []).
-  Context (interp_claim_mono : forall n c inps inps',
-              interp_claim n c inps ->
-              submultiset inps inps' ->
-              safe n inps' ->
-              interp_claim n c inps').
+  Module node.
+    Section __.
+      Context {message node_id} {cg : spec message node_id}.
 
-  Definition inputs_of_outputs (outputs : source -> list message) destn :=
-    flat_map (fun n => filter (forward n destn) (outputs n)) (Fin.all _).
+      Record node :=
+        { worker : worker_state;
+          trace : list (IO_event worker_label message);
+          inbox : list message }.
 
-  (*TODO can we just have d of type node?*)
-  Definition safe_inputs (d : destn) (inps : list message) :=
-    exists ojs,
-      (forall n', safe n' (ojs n')) /\
-        Permutation inps (inputs_of_outputs ojs d).
+      Definition enqueue inps (st : node) : node :=
+        {| worker := st.(worker);
+          trace := st.(trace);
+          inbox := inps ++ st.(inbox) |}.
+    End __.
+  End node. Abbreviation node := node.node.
 
-  Context (safe_preserved :
-            forall n t st,
-              star (node_step n) (init n) t st ->
-              safe_inputs (node_destn n) (flat_map inputs_of t) ->
-              safe (node_source n) (flat_map outputs_of t)).
+  Module label.
+    Variant label {message node_id} {cg : spec message node_id} :=
+    | receive (_ : node) (_ : message)
+    | run (_ : node) (_ : worker_label)
+    | emit (_ : message).
+  End label. Abbreviation label := label.label.
 
-  Context (npred_transf_sound :
-            forall n t P st,
-              npred_transf n (flat_map inputs_of t) P ->
-              safe_inputs (node_destn n) (flat_map inputs_of t) ->
-              star (node_step n) (init n) t st ->
-              eventually (will_step (node_step n) (safe_inputs (node_destn n))) (fun '(_, t') => interp_claim (node_source n) P (flat_map outputs_of t')) (st, t)).
+  Section __.
+    Context {message node_id} {cg : spec message node_id}.
+    Context {node_id_eqb : Eqb node_id} {node_id_eqb_ok : Eqb_ok node_id_eqb} {node_fin : Fin.Fin node_id}.
 
-  Context (npred_transf_complete :
-            forall n t st P,
-              star (node_step n) (init n) t st ->
-              safe_inputs (node_destn n) (flat_map inputs_of t) ->
-              interp_claim (node_source n) P (flat_map outputs_of t) ->
-              npred_transf n (flat_map inputs_of t) P).
+    Record comp_graph :=
+      { nodes : node_id -> node;
+        outbox : list message }.
 
-  Definition suffices loc (hyps : list (source * claim)) P :=
-    forall ojs,
-      (forall n', safe n' (ojs n')) ->
-      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) ->
-      npred_transf loc (inputs_of_outputs ojs (node_destn loc)) P.
-
-  Context (combines : node -> list (source * claim) -> claim -> Prop).
-  Context (combines_sound : forall loc hyps P, combines loc hyps P -> suffices loc hyps P).
-
-  Definition decomposes ojs d (Q : list message -> Prop) :=
-    exists hyps,
-      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
-        forall ojs',
-          (forall n', safe n' (ojs' n')) ->
-          (forall c s, In (s, c) hyps -> interp_claim s c (ojs' s)) ->
-          Q (inputs_of_outputs ojs' d).
-
-  Context (combines_complete :
-            forall n ojs P,
-              (forall n', safe n' (ojs n')) ->
-              npred_transf n (inputs_of_outputs ojs (node_destn n)) P ->
-              exists hyps,
-                (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
-                  combines n hyps P).
-
-  Context (npred_transf_mono_inc :
-            forall n inps inps' P,
-              npred_transf n inps P ->
-              safe_inputs (node_destn n) inps' ->
-              submultiset inps inps' ->
-              npred_transf n inps' P).
-
-  Record graph_node_state :=
-    { gns_node_state : node_state;
-      gns_trace : list nevent;
-      gns_queue : list message }.
-
-  Definition enqueue inps (gns : graph_node_state) : graph_node_state :=
-    {| gns_node_state := gns.(gns_node_state);
-      gns_trace := gns.(gns_trace);
-      gns_queue := inps ++ gns.(gns_queue) |}.
-
-  Variant graph_label :=
-  | receive (_ : node) (_ : message)
-  | run (_ : node) (_ : label)
-  | emit (_ : message).
-
-  Record graph_state :=
-    { graph_nodes : node -> graph_node_state;
-      graph_output_queue : list message }.
-
-  Definition put_node (gs : graph_state) n ns' :=
-    {| graph_nodes := fun_put gs.(graph_nodes) n ns';
-      graph_output_queue := gs.(graph_output_queue) |}.
+    Definition put_node (gs : comp_graph) n ns' :=
+      {| nodes := fun_put gs.(nodes) n ns';
+        outbox := gs.(outbox) |}.
 
   Definition forward_to (keep : destn -> message -> bool) (msgs : list message) (gs : graph_state) : graph_state :=
     {| graph_nodes := fun n => enqueue (filter (keep (node_destn n)) msgs) (gs.(graph_nodes) n);
@@ -160,6 +99,111 @@ Section __.
     | output_destn => gs.(graph_output_queue)
     | node_destn n => (gs.(graph_nodes) n).(gns_queue)
     end.
+
+
+
+
+
+End comp_graph. Abbreviation comp_graph := comp_graph.comp_graph.
+
+Module logic_sem.
+  Class logic_sem {message : Type} {node : nodeT} {claim : Type} :=
+    { interp_claim : source -> claim -> list message -> Prop;
+      npred_transf : node -> list message -> claim -> Prop;
+      safe : source -> list message -> Prop;
+      combines : node -> list (source * claim) -> claim -> Prop }.
+  Arguments logic_sem : clear implicits.
+End logic_sem. Abbreviation logic_sem := logic_sem.logic_sem.
+
+Import graph_sem logic_sem.
+
+Section __.
+  Context {message label : Type} {node : nodeT} {node_fin : Fin.Fin node} {node_state claim : Type}.
+  Context {G : graph_sem message label node node_state} {L : logic_sem message node claim}.
+
+  Definition inputs_of_outputs (outputs : source -> list message) destn :=
+    flat_map (fun n => filter (forward n destn) (outputs n)) (Fin.all _).
+
+  (*TODO can we just have d of type node?*)
+  Definition safe_inputs (d : destn) (inps : list message) :=
+    exists ojs,
+      (forall n', safe n' (ojs n')) /\
+        Permutation inps (inputs_of_outputs ojs d).
+
+  Definition suffices loc (hyps : list (source * claim)) P :=
+    forall ojs,
+      (forall n', safe n' (ojs n')) ->
+      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) ->
+      npred_transf loc (inputs_of_outputs ojs (node_destn loc)) P.
+
+  Definition decomposes ojs d (Q : list message -> Prop) :=
+    exists hyps,
+      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
+        forall ojs',
+          (forall n', safe n' (ojs' n')) ->
+          (forall c s, In (s, c) hyps -> interp_claim s c (ojs' s)) ->
+          Q (inputs_of_outputs ojs' d).
+End __.
+
+Module graph_ok.
+  Section __.
+    Context {message label : Type} {node : nodeT} {node_fin : Fin.Fin node} {node_state claim : Type}.
+
+    Class graph_ok (G : graph_sem message label node node_state) (L : logic_sem message node claim) :=
+      { nodes_input_total : forall n, input_total (node_step n);
+
+        safe_mono : forall n, multiset_monotone_dec (safe n);
+
+        safe_nothing : forall n, safe n [];
+
+        interp_claim_mono : forall n c inps inps',
+          interp_claim n c inps ->
+          submultiset inps inps' ->
+          safe n inps' ->
+          interp_claim n c inps';
+
+        safe_preserved : forall n t st,
+          star (node_step n) (init n) t st ->
+          safe_inputs (node_destn n) (flat_map inputs_of t) ->
+          safe (node_source n) (flat_map outputs_of t);
+
+        npred_transf_sound : forall n t P st,
+          npred_transf n (flat_map inputs_of t) P ->
+          safe_inputs (node_destn n) (flat_map inputs_of t) ->
+          star (node_step n) (init n) t st ->
+          eventually (will_step (node_step n) (safe_inputs (node_destn n))) (fun '(_, t') => interp_claim (node_source n) P (flat_map outputs_of t')) (st, t);
+
+        npred_transf_complete : forall n t st P,
+          star (node_step n) (init n) t st ->
+          safe_inputs (node_destn n) (flat_map inputs_of t) ->
+          interp_claim (node_source n) P (flat_map outputs_of t) ->
+          npred_transf n (flat_map inputs_of t) P;
+
+        combines_sound : forall loc hyps P, combines loc hyps P -> suffices loc hyps P;
+
+        combines_complete : forall n ojs P,
+          (forall n', safe n' (ojs n')) ->
+          npred_transf n (inputs_of_outputs ojs (node_destn n)) P ->
+          exists hyps,
+            (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
+              combines n hyps P;
+
+        npred_transf_mono_inc : forall n inps inps' P,
+          npred_transf n inps P ->
+          safe_inputs (node_destn n) inps' ->
+          submultiset inps inps' ->
+          npred_transf n inps' P }.
+  End __.
+End graph_ok. Abbreviation graph_ok := graph_ok.graph_ok.
+
+Import graph_ok.
+
+Section __.
+  Context {message label : Type} {node : nodeT}.
+  Context {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_fin : Fin.Fin node}.
+  Context {node_state claim : Type}.
+  Context {G : graph_sem message label node node_state} {L : logic_sem message node claim}.
+  Context {Hok : graph_ok G L}.
 
   Definition combines_at_src (sc : source * claim) (hyps : list (source * claim)) :=
     exists n c, sc = (node_source n, c) /\ combines n hyps c.
