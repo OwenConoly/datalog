@@ -302,6 +302,39 @@ Section __.
     program.interp p (knows_fact graph_senders inputs) f.
   Proof. Abort.
 
+  Definition distributed_sat_everywhere inputs f :=
+    match f with
+    | fact.normal nf => exists src, distributed_sat inputs (src, fact.normal nf)
+    | fact.meta mf => Forall (fun src => distributed_sat inputs (src, fact.meta mf)) (graph_senders (meta_fact.rel mf))
+    end.
+
+  Lemma distr_sat_input inputs f :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    knows_fact graph_senders inputs f ->
+    distributed_sat_everywhere inputs f.
+  Proof.
+    intros Hinps Hf. destruct f; simpl in *.
+    - exists input_source. apply pftree.leaf. simpl. assumption.
+    - destruct (is_input (meta_fact.rel m)) eqn:E.
+      + rewrite is_input_graph_senders by assumption. constructor; [|constructor].
+        apply pftree.leaf. eapply knows_fact_senders_ext; [eassumption|]. apply is_input_graph_senders.
+        assumption.
+      + apply knows_meta_fact_done_from_senders in Hf. eapply Forall_impl; [eassumption|].
+        simpl. intros src Hsrc. exfalso. fwd. rewrite Forall_forall in Hinps. apply Hinps in Hsrc.
+        simpl in Hsrc. cbv [meta_fact.rel] in E. congruence.
+  Qed.
+
+  Lemma layout_complete inputs f :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    program.interp p (knows_fact graph_senders inputs) f ->
+    distributed_sat_everywhere inputs f.
+  Proof.
+    intros Hinps. induction 1.
+    - apply distr_sat_input; assumption.
+    -
+
+
+
   Lemma layout_complete inputs src c :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     claim_holds_at_source inputs c src ->
@@ -311,6 +344,7 @@ Section __.
     destruct src as [n|].
     2: { apply pftree.leaf. simpl. assumption. }
     cbv [claim_holds_at_node] in Hc. fwd.
+
     Fail fail.
   Abort.
 

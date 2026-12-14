@@ -216,6 +216,15 @@ Section __.
       intros Hnf. apply H in Hnf. simpl in Hnf. cbv [fact_pattern.matches] in *. fwd. auto.
   Qed.
 
+  Lemma knows_meta_fact_done_from_senders known mf :
+    knows_meta_fact known mf ->
+    Forall (fun src => exists num, In (message.done_with mf.(meta_fact.pattern) src num) known)
+      (R_senders (meta_fact.rel mf)).
+  Proof.
+    intros (_ & (ems & Hf2 & _) & _). apply Forall2_forget_r in Hf2.
+    eapply Forall_impl; [eassumption|]. simpl. intros. fwd. eauto.
+  Qed.
+
   Lemma safe_output_mono : multiset_monotone_dec safe_output.
   Proof.
     cbv [multiset_monotone_dec safe_output]. intros ? ? H1 H2. fwd.
