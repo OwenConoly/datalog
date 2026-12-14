@@ -320,6 +320,19 @@ Section __.
           -- intros (_ & _ & []).
   Qed.
 
+  Lemma guaranteed_by_claims_complete inputs hyps f :
+    Forall (distributed_sat_fact inputs) hyps ->
+    program.interp_step p f hyps ->
+    distributed_sat_fact inputs f.
+  Proof.
+    intros Hhyps Hstep. cbv [distributed_sat_fact]. Print claim_holds_at_node.
+    Print guaranteed_by_claims.
+    (forall x, P x -> In x l) ->
+
+    Lemma claims_exist f :
+
+
+
   Lemma layout_complete inputs f :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     program.interp p (knows_fact graph_senders inputs) f ->
@@ -327,8 +340,10 @@ Section __.
   Proof.
     intros Hinps. induction 1.
     - apply distr_sat_input; assumption.
-    - rename x into f. invert H.
-      + fwd. simpl. apply Hlayout_normal in H2p0. fwd. eexists (node_source n).
+    - rename x into f.
+
+      invert H.
+      + fwd. simpl. apply Hlayout_normal in H2p0. fwd. cbv [distributed_sat_fact].
         eapply pftree.step.
         -- cbv [combines_at_src]. do 2 eexists. split; [reflexivity|].
            cbv [combines]. eexists. split.
