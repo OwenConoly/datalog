@@ -371,28 +371,19 @@ Section __.
       + simpl. exists (fun src => match src with node_source n => vals_of n | input_source => [] end). split.
         -- intros s Hs. apply in_map_iff. rewrite Hsenders in Hs. apply in_map_iff in Hs. fwd. eauto.
         -- cbv [meta_rule.interp] in H0p1. fwd. eapply meta_fact.consistent_with_ext; [eassumption|].
-           intros nf Hnf. fail.
-           Print meta_rule.interp. Print meta_fact.consistent_with.
-           eexists.
-        Search (exists (_ : _ -> _), _).
-
-      Definition claim_of (n : node) (s : list value) :=
-        meta_fact.mk mf.(meta_fact.pattern) s.
-
-
-    Print program.interp_step. Print rule.one_step_derives. Print meta_rule.interp.
-    Definition meta_guaranteed_by_some_claims :
-      program.interp_step p (fact.meta mf) hyps ->
-      exists cs,
-        guaranteed_by_claims R_senders is_input cs f
-
-    Print Distributed.distributed_sat. Print graph_sat. Print combines. Print Print claim_holds_at_node.
-    Print guaranteed_by_claims.
-    (forall x, P x -> In x l) ->
-
-    Lemma claims_exist f :
-
-
+           intros nf Hnf. rewrite derived_somewhere. rewrite Forall_forall in Hcs. split.
+           ++ intros (n & Hn).
+              assert (Hs : In (node_source n) (graph_senders (meta_fact.rel mf))).
+              { apply Distributed.node_sends_concl_rels. destruct Hnf as [Hrel _]. cbv [meta_fact.rel].
+                rewrite Hrel. eapply rule.one_step_derives_concl_relname_in. eassumption. }
+              exists (node_source n). split; [assumption|].
+              rewrite Hsenders in Hs. apply in_map_iff in Hs. destruct Hs as (n' & Hn' & Hin). invert Hn'.
+              apply Hcs in Hin. destruct Hin as [_ Hin]. apply (Hin nf Hnf), meta_fact.contains_mk in Hn.
+              exact (proj2 Hn).
+           ++ intros (s & Hs & Hin). rewrite Hsenders in Hs. apply in_map_iff in Hs.
+              destruct Hs as (n & <- & Hn). exists n. apply Hcs in Hn. destruct Hn as [_ Hn].
+              apply (Hn nf Hnf), meta_fact.contains_mk. split; [exact (proj2 Hnf) | exact Hin].
+  Qed.
 
   Lemma layout_complete inputs f :
     Forall (fun f => is_input (message.rel f) = true) inputs ->

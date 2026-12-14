@@ -942,6 +942,13 @@ Module rule.
       - intros x Hx. apply Hiff. assumption.
     Qed.
 
+    Lemma one_step_derives_concl_relname_in p mfs nf :
+      one_step_derives p mfs nf ->
+      In nf.(normal_fact.rel) (flat_map concl_rels p).
+    Proof.
+      cbv [one_step_derives]. intros H. fwd. apply in_flat_map. eauto using interp_concl_relname_in.
+    Qed.
+
     (*is rule r conducive to bottom-up evaluation?*)
     Definition is_bottomup (r : rule) :=
       forall v, In v (all_vars r) -> In (expr.var v) (hyp_args r).
