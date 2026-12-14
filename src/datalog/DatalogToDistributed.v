@@ -77,6 +77,24 @@ Section __.
     safe_output graph_senders input_source inputs /\
       Forall (fun f => is_input (message.rel f) = true) inputs.
 
+  Lemma good_inputs inputs :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    program.good_input_set p (knows_fact graph_senders inputs).
+  Proof.
+    intros Hinputs. rewrite Forall_forall in Hinputs, Hp_good.
+    cbv [program.good_input_set program.no_conflict]. ssplit.
+    - intros nf Hnf Hin. apply Hinputs in Hnf. apply program.meta_concl_rel_concl, Hp_good in Hin.
+      simpl in Hnf. congruence.
+    - intros mf (num & (expected & Hexp & _) & _) Hin.
+      pose proof Hin as Hnot_input. apply program.normal_concl_rel_concl, Hp_good in Hnot_input.
+      cbv [program.normal_concl_rels] in Hin. apply in_flat_map in Hin. fwd.
+      apply Hlayout_normal in Hinp0. fwd.
+      eapply Forall2_In_l in Hexp.
+      2: { apply Distributed.node_sends_concl_rels. apply in_flat_map. eauto. }
+      fwd. apply Hinputs in Hexpp1. cbv [meta_fact.rel] in *. simpl in Hexpp1. congruence.
+    - intros mf (_ & _ & _ & Hcons). exact Hcons.
+  Qed.
+
   Lemma interp_input_source_knows_fact inputs c  :
     claim.interp input_source c inputs ->
     Forall (fun f => is_input (message.rel f) = true) inputs ->
@@ -91,7 +109,17 @@ Section __.
     symmetry. apply is_input_graph_senders. assumption.
   Qed.
 
-  Lemma input_claims_claim_holds_at_source inputs src c :
+  Lemma knows_fact_inputs_source_interp inputs c  :
+    safe_output graph_senders input_source inputs ->
+    knows_fact graph_senders inputs c ->
+    claim.interp input_source c inputs.
+  Proof.
+    intros Hinputs Hf. cbv [claim.interp]. Print claim.interp.
+    eapply knows_fact_senders_ext; [eassumption|].
+    apply is_input_graph_senders.
+    Search knows_fact. cbv [safe_output] in Hinputs. Print safe_output. Print knows_fact. cbv [knows_fact] in Hf.
+
+    Lemma input_claims_claim_holds_at_source inputs src c :
     input_claims claim.interp inputs (src, c) ->
     Forall (fun f => is_input (message.rel f) = true) inputs ->
     claim_holds_at_source inputs c src.
@@ -149,24 +177,6 @@ Section __.
     cbv [rule.one_step_derives]. setoid_rewrite Exists_exists. split; intros; fwd.
     - apply Hlayout_normal in Hp0p0. fwd. do 2 eexists. split; [|eassumption]. eauto.
     - eexists. split; [|eassumption]. eexists. split; [|eassumption]. apply Hlayout_normal. eauto.
-  Qed.
-
-  Lemma good_inputs inputs :
-    Forall (fun f => is_input (message.rel f) = true) inputs ->
-    program.good_input_set p (knows_fact graph_senders inputs).
-  Proof.
-    intros Hinputs. rewrite Forall_forall in Hinputs, Hp_good.
-    cbv [program.good_input_set program.no_conflict]. ssplit.
-    - intros nf Hnf Hin. apply Hinputs in Hnf. apply program.meta_concl_rel_concl, Hp_good in Hin.
-      simpl in Hnf. congruence.
-    - intros mf (num & (expected & Hexp & _) & _) Hin.
-      pose proof Hin as Hnot_input. apply program.normal_concl_rel_concl, Hp_good in Hnot_input.
-      cbv [program.normal_concl_rels] in Hin. apply in_flat_map in Hin. fwd.
-      apply Hlayout_normal in Hinp0. fwd.
-      eapply Forall2_In_l in Hexp.
-      2: { apply Distributed.node_sends_concl_rels. apply in_flat_map. eauto. }
-      fwd. apply Hinputs in Hexpp1. cbv [meta_fact.rel] in *. simpl in Hexpp1. congruence.
-    - intros mf (_ & _ & _ & Hcons). exact Hcons.
   Qed.
 
   Lemma meta_claims_ok inputs mf nf n :
@@ -296,8 +306,24 @@ Section __.
     program.interp p (knows_fact graph_senders inputs) f.
   Proof. Abort.
 
-  Lemma layout_complete inputs f :
+  Lemma layout_complete inputs src c :
+    Forall (fun f => is_input (message.rel f) = true) inputs ->
+    claim_holds_at_source inputs c src ->
+    distributed_sat inputs (src, c).
+  Proof.
+    intros Hinputs. intros Hc. cbv [claim_holds_at_source] in Hc.
+    destruct src as [n|].
+    2: { apply pftree.leaf. simpl. Print claim.interp.
+         knows_fact graph_senders inputs c
+
+      fail.
+    Print claim_holds_at_source. Print claim_holds_at_node.
+  Abort.
+
+  Lemma layout_complete_out inputs f :
     program.interp p (knows_fact graph_senders inputs) f ->
     distributed_output_sat inputs (fun outs => knows_fact graph_senders outs f).
-  Proof. Abort.
+  Proof.
+    intros H.
+  Abort.
 End __.
