@@ -36,6 +36,11 @@ Section Distributed.
     In (node_source k) (R_senders R).
   Proof. intros HR. apply filter_In. split; [ apply Fin.all_Full | apply inb_true_iff, HR ]. Qed.
 
+  Lemma concl_rels_of_node_sends k R :
+    In (node_source k) (R_senders R) ->
+    In R (program.normal_concl_rels (graph_prog k)).
+  Proof. intros H. apply filter_In in H. apply inb_true_iff, (proj2 H). Qed.
+
   Local Abbreviation nallowed := (node.safe_inputs R_senders).
 
   Lemma meta_locate pat ojs n cnt :

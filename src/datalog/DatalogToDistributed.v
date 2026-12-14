@@ -357,7 +357,7 @@ Section __.
         eapply program.meta_rule_concl_rel_in (*TODO is this lemma worth anything or should i delete it and its friends*); try eassumption.
         eapply meta_rule.interp_concl_relname_in. eassumption. }
       destruct Hsenders as [senders Hsenders].
-      assert (Forall (fun n => exists mfn, meta_rule.interp (program.rules (graph_prog n)) r mfn hyps0) senders) as Hcs.
+      assert (Forall (fun n => exists vals, meta_rule.interp (program.rules (graph_prog n)) r (meta_fact.mk (meta_fact.pattern mf) vals) hyps0) senders) as Hcs.
       { apply Forall_forall. intros n Hn.
         assert (exists subset, forall x, In x subset <->
                                  In x (map.keys (meta_fact.set mf)) /\
@@ -366,7 +366,8 @@ Section __.
                                                            normal_fact.args := x |})
         as [subset Hsubset].
         { apply filter_Prop. }
-        eexists (meta_fact.mk _ subset). cbv [meta_rule.interp] in *. simpl. fwd.
+        exists subset.
+        cbv [meta_rule.interp] in *. simpl. fwd.
         split; [eassumption|]. intros. rewrite meta_fact.contains_to_canonical_set.
         rewrite Hsubset. replace (normal_fact.mk _ _) with nf.
         2: { cbv [fact_pattern.matches] in H. fwd. cbv [meta_fact.rel]. rewrite Hp0. destruct nf; reflexivity. }
@@ -375,17 +376,18 @@ Section __.
         { cbv [fact_pattern.matches]. auto. }
         eapply rule.one_step_derives_incl; [|eassumption].
         intros r' Hr'. apply Hlayout_normal. eauto. }
-      apply Forall_exists_r_Forall2 in Hcs. destruct Hcs as [mfs Hmfs].
-      exists (combine (map node_source senders) (map fact.meta mfs)). split.
-      + apply Forall_combine. apply Forall2_map_r. apply Forall2_map_l. Search Forall2.
+      apply Forall_exists_r_Forall2 in Hcs. destruct Hcs as [sets Hmfs].
+      exists (combine (map node_source senders) (map fact.meta (map (meta_fact.mk (meta_fact.pattern mf)) sets))).
+      split.
+      + apply Forall_combine. apply Forall2_map_r. apply Forall2_map_l. apply Forall2_map_r.
         eapply List.Forall2_impl_strong; [eassumption|]. simpl. intros n mfc Hmfc Hn _.
         eapply distr_sat_of_distr_sat_fact; [eassumption|]. constructor. apply Exists_exists.
         eexists. split; [|eassumption]. cbv [graph_prog_distributes_meta_rules] in Hlayout_meta.
         eapply Hlayout_meta; try eassumption.
         -- eapply meta_rule.interp_concl_relname_in. eassumption.
-        -- Search graph_senders. fail.
-        Search program.rules.
-          - intrso.
+        -- eapply concl_rels_of_node_sends. cbv [meta_fact.rel]. simpl. cbv [meta_fact.rel] in Hsenders.
+           rewrite Hsenders. apply in_map. assumption.
+      + simpl. Search (exists (_ : _ -> _), _).
 
       Definition claim_of (n : node) (s : list value) :=
         meta_fact.mk mf.(meta_fact.pattern) s.
