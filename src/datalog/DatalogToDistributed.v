@@ -23,9 +23,6 @@ Section __.
   #[local] Instance lg : logic_graph.params message node := distributed_logic_graph graph_prog is_input.
 
   Local Abbreviation graph_senders := (Distributed.R_senders graph_prog is_input).
-  Local Abbreviation distributed_step := (Distributed.distributed_step graph_prog is_input).
-  Local Abbreviation distributed_sat := (distributed_sat graph_prog is_input).
-  Local Abbreviation distributed_output_sat := (distributed_output_sat graph_prog is_input).
 
   Definition graph_prog_distributes_normal_rules (prog : program) :=
     forall r, In r prog.(program.rules) <-> exists n, In r (graph_prog n).(program.rules).
@@ -63,7 +60,7 @@ Section __.
     apply filter_eq_nil. intros s Hs. apply in_map_iff in Hs. fwd. simpl.
     rewrite_false (inb _ _); [reflexivity|].
     rewrite Forall_forall in Hp_good. intros H'. cbv [graph_prog_distributes_normal_rules] in Hlayout_normal.
-    enough (is_input R = false) by congruence. apply Hp_good. Search program.concl_rels.
+    enough (is_input R = false) by congruence. apply Hp_good.
     apply program.normal_concl_rel_concl. cbv [program.normal_concl_rels] in H'.
     apply in_flat_map in H'. fwd.
     apply in_flat_map. eexists. split.
@@ -279,7 +276,7 @@ Section __.
 
   Lemma layout_sound inputs src c :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
-    distributed_sat inputs (src, c) ->
+    logic_graph.sat inputs (src, c) ->
     claim_holds_at_source inputs c src.
   Proof.
     intros Hinputs.
@@ -293,14 +290,14 @@ Section __.
   Qed.
 
   Lemma layout_sound_out inputs f :
-    distributed_output_sat inputs (fun outs => knows_fact graph_senders outs f) ->
+    logic_graph.output_sat inputs (fun outs => knows_fact graph_senders outs f) ->
     program.interp p (knows_fact graph_senders inputs) f.
   Proof. Abort.
 
   (*satisfying a fact, as opposed to satisfying a claim*)
   Definition distributed_sat_fact inputs f :=
     exists cs,
-      Forall (distributed_sat inputs) cs /\
+      Forall (logic_graph.sat inputs) cs /\
         guaranteed_by_claims graph_prog is_input cs f.
 
   Lemma distr_sat_input inputs f :
@@ -328,11 +325,11 @@ Section __.
   Lemma distr_sat_of_distr_sat_fact inputs hyps n f :
     Forall (distributed_sat_fact inputs) hyps ->
     program.interp_step (graph_prog n) f hyps ->
-    distributed_sat inputs (node_source n, f).
+    logic_graph.sat inputs (node_source n, f).
   Proof.
     intros Hhyps Hstep. cbv [distributed_sat_fact] in Hhyps. apply Forall_exists_r_Forall2 in Hhyps.
     fwd. eapply pftree.step with (l := concat ys).
-    - cbv [logic_graph.combines_at_src]. do 2 eexists. split; [reflexivity|]. cbv [logic_graph.combines distributed_logic_graph combines]. eexists.
+    - cbv [logic_graph.combines_at_src]. do 2 eexists. split; [reflexivity|]. cbv [logic_graph.combines lg distributed_logic_graph combines]. eexists.
       split; [eassumption|]. apply Forall2_forget_r in Hhyps. eapply Forall_impl; [eassumption|].
       simpl. intros. fwd. eapply guaranteed_by_claims_incl; [eassumption|]. apply incl_concat_r. assumption.
     - apply Forall_concat. apply Forall2_forget_l in Hhyps. eapply Forall_impl; [eassumption|].
@@ -399,7 +396,7 @@ Section __.
 
   Lemma layout_complete_out inputs f :
     program.interp p (knows_fact graph_senders inputs) f ->
-    distributed_output_sat inputs (fun outs => knows_fact graph_senders outs f).
+    logic_graph.output_sat inputs (fun outs => knows_fact graph_senders outs f).
   Proof.
     intros H.
   Abort.

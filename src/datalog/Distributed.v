@@ -343,20 +343,11 @@ Section Distributed.
       eapply allowed_of_safe_inputs; eassumption.
   Qed.
 
-  Definition distributed_sat :=
-    logic_graph.sat (lg := distributed_logic_graph).
-
-  Definition distributed_step :=
-    comp_graph.step (cg := distributed_comp_graph).
-
-  Definition distributed_output_sat :=
-    logic_graph.output_sat (cg := distributed_comp_graph) (lg := distributed_logic_graph).
-
   Lemma distributed_output_sat_sound t gs f :
-    star distributed_step comp_graph.init t gs ->
+    star comp_graph.step comp_graph.init t gs ->
     safe_output R_senders input_source (flat_map inputs_of t) ->
-    distributed_output_sat (flat_map inputs_of t) (fun outs => knows_fact R_senders outs f) ->
-    eventually (will_step distributed_step (safe_output R_senders input_source))
+    logic_graph.output_sat (flat_map inputs_of t) (fun outs => knows_fact R_senders outs f) ->
+    eventually (will_step comp_graph.step (safe_output R_senders input_source))
       (fun '(_, t') => knows_fact R_senders (flat_map outputs_of t') f)
       (gs, t).
   Proof.
@@ -366,10 +357,10 @@ Section Distributed.
   Qed.
 
   Lemma distributed_output_sat_complete t gs f :
-    star distributed_step comp_graph.init t gs ->
+    star comp_graph.step comp_graph.init t gs ->
     safe_output R_senders input_source (flat_map inputs_of t) ->
     knows_fact R_senders (flat_map outputs_of t) f ->
-    distributed_output_sat (flat_map inputs_of t) (fun outs => knows_fact R_senders outs f).
+    logic_graph.output_sat (flat_map inputs_of t) (fun outs => knows_fact R_senders outs f).
   Proof.
     intros. eapply logic_graph.output_sat_complete; try eassumption. split.
     - intros x y Hx Hperm. eapply knows_fact_perm; eassumption.
