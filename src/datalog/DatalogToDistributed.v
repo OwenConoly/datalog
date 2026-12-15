@@ -19,9 +19,11 @@ Section __.
 
   Context (graph_prog : node -> program).
 
+  #[local] Instance cg : comp_graph.params message node := distributed_comp_graph graph_prog is_input.
+  #[local] Instance lg : logic_graph.params message node := distributed_logic_graph graph_prog is_input.
+
   Local Abbreviation graph_senders := (Distributed.R_senders graph_prog is_input).
   Local Abbreviation distributed_step := (Distributed.distributed_step graph_prog is_input).
-  Local Abbreviation initial_graph_state := (init_graph_state (fun _ => init)).
   Local Abbreviation distributed_sat := (distributed_sat graph_prog is_input).
   Local Abbreviation distributed_output_sat := (distributed_output_sat graph_prog is_input).
 
@@ -113,10 +115,10 @@ Section __.
   Qed.
 
   Lemma input_claims_claim_holds_at_source inputs src c :
-    input_claims claim.interp inputs (src, c) ->
+    logic_graph.input_claims inputs (src, c) ->
     claim_holds_at_source inputs c src.
   Proof.
-    intros H. destruct src as [n | ]; cbn [input_claims claim_holds_at_source] in *.
+    intros H. destruct src as [n | ]; cbn [logic_graph.input_claims claim_holds_at_source] in *.
     - exfalso. eapply claim.interp_nil. exact H.
     - assumption.
   Qed.
@@ -264,12 +266,12 @@ Section __.
 
   Lemma combines_at_src_sound inputs c src hyps :
     Forall (fun f => is_input (message.rel f) = true) inputs ->
-    combines_at_src (combines graph_prog is_input) (src, c) hyps ->
+    logic_graph.combines_at_src (src, c) hyps ->
     Forall (fun src_c : source * claim => claim_holds_at_source inputs (snd src_c) (fst src_c)) hyps ->
     claim_holds_at_source inputs c src.
   Proof.
-    intros Hinps H Hhyps. cbv [combines_at_src] in H. fwd. simpl.
-    cbv [claim_holds_at_node]. cbv [combines] in Hp1. fwd. eexists. split; [eassumption|].
+    intros Hinps H Hhyps. cbv [logic_graph.combines_at_src] in H. fwd. simpl.
+    cbv [claim_holds_at_node]. cbv [logic_graph.combines lg distributed_logic_graph combines] in Hp1. fwd. eexists. split; [eassumption|].
     eapply Forall_impl.
     { apply Forall_and; [exact Hp1p1|]. eapply program.interp_step_hyp_relname_in. eassumption. }
     simpl. intros. fwd. eapply guaranteed_by_claims_sound; eassumption.
@@ -330,7 +332,7 @@ Section __.
   Proof.
     intros Hhyps Hstep. cbv [distributed_sat_fact] in Hhyps. apply Forall_exists_r_Forall2 in Hhyps.
     fwd. eapply pftree.step with (l := concat ys).
-    - cbv [combines_at_src]. do 2 eexists. split; [reflexivity|]. cbv [combines]. eexists.
+    - cbv [logic_graph.combines_at_src]. do 2 eexists. split; [reflexivity|]. cbv [logic_graph.combines distributed_logic_graph combines]. eexists.
       split; [eassumption|]. apply Forall2_forget_r in Hhyps. eapply Forall_impl; [eassumption|].
       simpl. intros. fwd. eapply guaranteed_by_claims_incl; [eassumption|]. apply incl_concat_r. assumption.
     - apply Forall_concat. apply Forall2_forget_l in Hhyps. eapply Forall_impl; [eassumption|].
