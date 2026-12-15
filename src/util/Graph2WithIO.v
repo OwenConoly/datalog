@@ -249,7 +249,7 @@ Module comp_graph.
         apply Permutation_of_eq, flat_map_ext. intros n. eapply filter_id_submultiset. apply Hgsub.
     Qed.
 
-    Lemma node_steps_of_graph_steps gs t gs' n :
+    Lemma worker_steps_of_steps gs t gs' n :
       star step gs t gs' ->
       exists tn, star (worker_step n) (gs.(nodes) n).(node.worker) tn (gs'.(nodes) n).(node.worker) /\
                    (gs'.(nodes) n).(node.trace) = tn ++ (gs.(nodes) n).(node.trace).
@@ -271,11 +271,11 @@ Module comp_graph.
         + exists tn. split; assumption.
     Qed.
 
-    Lemma node_steps_of_graph_steps_init gs t n :
+    Lemma worker_steps_of_steps_init gs t n :
       star step init t gs ->
       star (worker_step n) (worker_init n) (gs.(nodes) n).(node.trace) (gs.(nodes) n).(node.worker).
     Proof.
-      intros H. apply node_steps_of_graph_steps with (n := n) in H. destruct H as (tn & Htn & Htr).
+      intros H. apply worker_steps_of_steps with (n := n) in H. destruct H as (tn & Htn & Htr).
       cbn in Htr. rewrite Htr, app_nil_r. exact Htn.
     Qed.
 
@@ -480,7 +480,7 @@ Module logic_graph.
         symmetry. eapply filter_id_submultiset. apply Hgsub.
     Qed.
 
-    Lemma graph_is_safe gs t s :
+    Lemma outputs_at_safe gs t s :
       star step init t gs ->
       safe input_source (flat_map inputs_of t) ->
       safe s (outputs_at gs t s).
@@ -494,7 +494,7 @@ Module logic_graph.
         + cbv [node.run] in *. fwd. rewrite outputs_at_forward_to, outputs_at_put_node.
           destr (eqb s (node_source n)); [ | destruct s; apply IHstar, Hinp' ].
           eapply safe_preserved; cbn.
-          * eauto using star_step, node_steps_of_graph_steps_init.
+          * eauto using star_step, worker_steps_of_steps_init.
           * eapply safe_inputs_mono.
             -- exists (outputs_at s' t0). split; [ intros; apply IHstar, Hinp' | reflexivity ].
             -- eapply submultiset_perm_r; [ | apply submultiset_app_r ].
@@ -504,18 +504,18 @@ Module logic_graph.
         + destruct s; apply IHstar, Hinp'.
     Qed.
 
-    Lemma graph_inputs_safe gs t d :
+    Lemma inputs_at_safe gs t d :
       star step init t gs ->
       safe input_source (flat_map inputs_of t) ->
       safe_inputs d (inputs_at gs t d).
     Proof.
       intros H Hinp. eapply safe_inputs_mono.
-      - exists (outputs_at gs t). split; [ eauto using graph_is_safe | reflexivity ].
+      - exists (outputs_at gs t). split; [ eauto using outputs_at_safe | reflexivity ].
       - eapply submultiset_perm_r; [ | apply submultiset_app_r ].
         symmetry. apply messages_conserved. assumption.
     Qed.
 
-    Lemma graph_will_step_of_node_will_step gs t n P :
+    Lemma will_step_of_worker_will_step gs t n P :
       star step init t gs ->
       will_step (worker_step n) (safe_inputs (node_destn n))
         ((gs.(nodes) n).(node.worker), (gs.(nodes) n).(node.trace)) P ->
@@ -523,9 +523,9 @@ Module logic_graph.
         (fun '(gs', _) => P ((gs'.(nodes) n).(node.worker), (gs'.(nodes) n).(node.trace))).
     Proof.
       intros Hreach (lbl & Hwill). exists (label.run n lbl). intros gs' t' Hgs' Hsafe.
-      destruct (node_steps_of_graph_steps _ _ _ n Hgs') as (tn & Htn & Htr).
+      destruct (worker_steps_of_steps _ _ _ n Hgs') as (tn & Htn & Htr).
       destruct (Hwill _ _ Htn) as [HP | (s'' & outs & Hstep & HP)].
-      - rewrite <- Htr. apply (graph_inputs_safe _ (t' ++ t) (node_destn n)).
+      - rewrite <- Htr. apply (inputs_at_safe _ (t' ++ t) (node_destn n)).
         + eapply star_app; eassumption.
         + assumption.
       - left. cbv beta iota. rewrite Htr. assumption.
@@ -535,7 +535,7 @@ Module logic_graph.
           rewrite_true (eqb n n) by reflexivity. cbn. rewrite Htr. assumption.
     Qed.
 
-    Lemma graph_eventually_of_node_eventually gs t n P :
+    Lemma eventually_of_worker_eventually gs t n P :
       star step init t gs ->
       eventually (will_step (worker_step n) (safe_inputs (node_destn n))) P
         ((gs.(nodes) n).(node.worker), (gs.(nodes) n).(node.trace)) ->
@@ -550,7 +550,7 @@ Module logic_graph.
                        star step init t' gs' /\
                          midset ((gs'.(nodes) n).(node.worker), (gs'.(nodes) n).(node.trace))).
         + apply will_step_reach. eapply will_step_impl.
-          * apply graph_will_step_of_node_will_step; eassumption.
+          * apply will_step_of_worker_will_step; eassumption.
           * intros [gs' t'] Hm Hr. cbv [reachable] in Hr. fwd. split.
             -- eapply star_app; eassumption.
             -- exact Hm.
@@ -569,19 +569,19 @@ Module logic_graph.
       { apply eventually_will_step_annotate. apply sent_msgs_eventually_received with (d := node_destn dst). assumption. }
       intros [gs' t'] ((tr & Hstar & -> & Hsafe') & Hrecv).
       eapply eventually_weaken.
-      { apply graph_eventually_of_node_eventually.
+      { apply eventually_of_worker_eventually.
         - eapply star_app; eassumption.
         - apply npred_transf_sound.
           + eapply npred_transf_mono_inc.
             * eassumption.
-            * apply (graph_inputs_safe _ (tr ++ t) (node_destn dst)).
+            * apply (inputs_at_safe _ (tr ++ t) (node_destn dst)).
               -- eapply star_app; eassumption.
               -- auto.
             * assumption.
-          + apply (graph_inputs_safe _ (tr ++ t) (node_destn dst)).
+          + apply (inputs_at_safe _ (tr ++ t) (node_destn dst)).
             * eapply star_app; eassumption.
             * auto.
-          + apply node_steps_of_graph_steps_init with (t := tr ++ t). eapply star_app; eassumption. }
+          + apply worker_steps_of_steps_init with (t := tr ++ t). eapply star_app; eassumption. }
       intros [gs'' t''] HP. exact HP.
     Qed.
 
@@ -608,7 +608,7 @@ Module logic_graph.
           * intros Hsafe'. eapply interp_claim_mono.
             -- apply HP. eapply safe_mono; [ exact Hsafe' | apply submultiset_app_l ].
             -- eapply outputs_at_mono. eassumption.
-            -- apply graph_is_safe; [ eapply star_step; eassumption | exact Hsafe' ].
+            -- apply outputs_at_safe; [ eapply star_step; eassumption | exact Hsafe' ].
         + apply Forall_map, Forall_forall. intros [s c] Hin. eapply eventually_weaken.
           * apply eventually_will_step_annotate. apply Hev. exact Hin.
           * intros [gs' t'] ((tr & Hstar & -> & _) & HP). split.
@@ -618,7 +618,7 @@ Module logic_graph.
         apply Forall_map in Hall. rewrite Forall_forall in Hall. apply (Hall (s, c) Hin). auto.
     Qed.
 
-    Lemma graph_sat_sound gs t loc P :
+    Lemma sat_sound gs t loc P :
       star step init t gs ->
       safe input_source (flat_map inputs_of t) ->
       sat (flat_map inputs_of t) (loc, P) ->
@@ -629,7 +629,7 @@ Module logic_graph.
       induction Hsat; intros loc P ->.
       - apply eventually_done. destruct loc; cbn [input_claims] in H.
         + eapply interp_claim_mono; [ eassumption | apply submultiset_nil_l | ].
-          apply graph_is_safe; assumption.
+          apply outputs_at_safe; assumption.
         + assumption.
       - cbv [combines_at_src] in H. fwd. eapply eventually_trans.
         + apply eventually_will_step_annotate. apply eventually_all_claims; [ assumption .. | ].
@@ -639,7 +639,7 @@ Module logic_graph.
           * eapply star_app; eassumption.
           * auto.
           * eapply combines_sound; [ eassumption | | exact Hgs ].
-            intros n'. apply graph_is_safe; [ eapply star_app; eassumption | auto ].
+            intros n'. apply outputs_at_safe; [ eapply star_app; eassumption | auto ].
     Qed.
 
     Lemma step_sat_complete gs t e gs' dst P :
@@ -657,13 +657,13 @@ Module logic_graph.
       - cbv [node.run] in H. fwd. rewrite outputs_at_forward_to, outputs_at_put_node in *.
         destr (eqb (node_source dst) (node_source n)); [ invert E | left; reflexivity ].
         right. apply combines_complete.
-        + intros. apply graph_is_safe; assumption.
+        + intros. apply outputs_at_safe; assumption.
         + eapply npred_transf_mono_inc.
           * apply npred_transf_complete with (st := st').
-            -- eapply star_step; [ eapply node_steps_of_graph_steps_init; eassumption | eassumption ].
-            -- apply (graph_inputs_safe _ t (node_destn n)); assumption.
+            -- eapply star_step; [ eapply worker_steps_of_steps_init; eassumption | eassumption ].
+            -- apply (inputs_at_safe _ t (node_destn n)); assumption.
             -- exact HP.
-          * exists (outputs_at gs t). split; [ | reflexivity ]. intros. apply graph_is_safe; assumption.
+          * exists (outputs_at gs t). split; [ | reflexivity ]. intros. apply outputs_at_safe; assumption.
           * eapply submultiset_perm_r; [ | apply submultiset_app_r ].
             symmetry. apply messages_conserved with (d := node_destn n). assumption.
       - left. cbv [node.receive node.run] in H. fwd. rewrite outputs_at_put_node.
@@ -671,7 +671,7 @@ Module logic_graph.
       - left. reflexivity.
     Qed.
 
-    Lemma graph_sat_mono inps inps' s P :
+    Lemma sat_mono inps inps' s P :
       sat inps (s, P) ->
       submultiset inps inps' ->
       safe input_source inps' ->
@@ -682,7 +682,7 @@ Module logic_graph.
       eapply interp_claim_mono; eassumption.
     Qed.
 
-    Lemma graph_sat_complete gs t dst P :
+    Lemma sat_complete gs t dst P :
       star step init t gs ->
       safe input_source (flat_map inputs_of t) ->
       interp_claim dst P (outputs_at gs t dst) ->
@@ -693,7 +693,7 @@ Module logic_graph.
       - assert (Hsafe' : safe input_source (flat_map inputs_of t0)).
         { eapply safe_mono; [ exact Hsafe | apply submultiset_app_l ]. }
         destruct dst as [n|]; [ | apply pftree.leaf; assumption ].
-        eapply graph_sat_mono; [ | apply submultiset_app_l | exact Hsafe ].
+        eapply sat_mono; [ | apply submultiset_app_l | exact Hsafe ].
         destruct (step_sat_complete _ _ _ _ _ _ Hreach Hsafe' H HP) as [Heq | (hyps & Hhyps & Hcomb)].
         + apply IHHreach; [ assumption | ]. rewrite <- Heq. assumption.
         + eapply pftree.step.
@@ -712,7 +712,7 @@ Module logic_graph.
       intros Hreach Hsafe (hyps & Hhyps & Hsuff).
       eapply eventually_trans.
       { apply eventually_will_step_annotate. apply eventually_all_claims; [ assumption .. | ].
-        intros c s Hin. apply graph_sat_sound; [ assumption | assumption | apply Hhyps; exact Hin ]. }
+        intros c s Hin. apply sat_sound; [ assumption | assumption | apply Hhyps; exact Hin ]. }
       intros [gs1 t1] ((tr1 & Hstar1 & -> & Hsafe1) & Hclaims).
       specialize (Hsafe1 Hsafe). eapply star_app in Hstar1; [ | exact Hreach ].
       eapply eventually_weaken.
@@ -727,7 +727,7 @@ Module logic_graph.
         apply submultiset_app_r. }
       exists (inputs_of_outputs ojs output_destn). split; [ | exact Hperm ].
       assert (Hsafe_ojs : forall n, safe n (ojs n)).
-      { intros n. eapply safe_mono; [ apply graph_is_safe; eassumption | apply Hojs ]. }
+      { intros n. eapply safe_mono; [ apply outputs_at_safe; eassumption | apply Hojs ]. }
       apply Hsuff; [ exact Hsafe_ojs | ].
       intros c s Hin. eapply interp_claim_mono; [ apply Hclaims; exact Hin | apply Hojs | apply Hsafe_ojs ].
     Qed.
@@ -747,12 +747,12 @@ Module logic_graph.
       - eapply submultiset_perm_r; [ symmetry; apply (messages_conserved _ _ output_destn Hreach) | ].
         apply submultiset_app_r.
       - destruct (Hdec ojs) as (hyps & Hhyps & Hsuff).
-        { intros n. eapply safe_mono; [ apply graph_is_safe; eassumption | apply Hojs ]. }
+        { intros n. eapply safe_mono; [ apply outputs_at_safe; eassumption | apply Hojs ]. }
         { eapply Hperm; [ exact HP | symmetry; exact Hojs_perm ]. }
         exists hyps. split; [ | exact Hsuff ].
-        intros c s Hin. apply graph_sat_complete with (gs := gs); try assumption.
+        intros c s Hin. apply sat_complete with (gs := gs); try assumption.
         eapply interp_claim_mono; [ apply Hhyps; exact Hin | apply Hojs | ].
-        apply graph_is_safe; assumption.
+        apply outputs_at_safe; assumption.
     Qed.
   End __.
   Arguments ok {_ _ _} cg lg.
