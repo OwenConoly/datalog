@@ -23,6 +23,11 @@ Module comp_graph.
           trace : list (IO_event worker_label message);
           inbox : list message }.
 
+      Definition init n : node :=
+        {| worker := worker_init n;
+          trace := [];
+          inbox := [] |}.
+
       Definition enqueue inps (st : node) : node :=
         {| worker := st.(worker);
           trace := st.(trace);
@@ -58,6 +63,9 @@ Module comp_graph.
     Record comp_graph :=
       { nodes : node_id -> node;
         outbox : list message }.
+
+    Definition init : comp_graph :=
+      {| nodes := node.init; outbox := [] |}.
 
     Definition put_node (gs : comp_graph) n ns' :=
       {| nodes := fun_put gs.(nodes) n ns';
@@ -122,13 +130,13 @@ Module logic_graph.
     Definition safe_inputs (d : destn) (inps : list message) :=
       exists ojs,
         (forall n', safe n' (ojs n')) /\
-          Permutation inps (comp_graph.inputs_of_outputs ojs d).
+          Permutation inps (inputs_of_outputs ojs d).
 
     Definition suffices loc (hyps : list (source * claim)) P :=
       forall ojs,
         (forall n', safe n' (ojs n')) ->
         (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) ->
-        npred_transf loc (comp_graph.inputs_of_outputs ojs (node_destn loc)) P.
+        npred_transf loc (inputs_of_outputs ojs (node_destn loc)) P.
 
     Definition decomposes ojs d (Q : list message -> Prop) :=
       exists hyps,
@@ -136,10 +144,10 @@ Module logic_graph.
           forall ojs',
             (forall n', safe n' (ojs' n')) ->
             (forall c s, In (s, c) hyps -> interp_claim s c (ojs' s)) ->
-            Q (comp_graph.inputs_of_outputs ojs' d).
+            Q (inputs_of_outputs ojs' d).
 
     Class ok :=
-      { nodes_input_total : forall n, input_total (worker_step n);
+      { workers_input_total : forall n, input_total (worker_step n);
 
         safe_mono : forall n, multiset_monotone_dec (safe n);
 
@@ -182,7 +190,23 @@ Module logic_graph.
           safe_inputs (node_destn n) inps' ->
           submultiset inps inps' ->
           npred_transf n inps' P }.
+
+    Definition combines_at_src (sc : source * claim) (hyps : list (source * claim)) :=
+      exists n c, sc = (node_source n, c) /\ combines n hyps c.
+
+    Definition input_claims inputs (sc : source * claim) : Prop :=
+      let (s, P) := sc in
+      match s with
+      | input_source => interp_claim input_source P inputs
+      | node_source loc => interp_claim (node_source loc) P []
+      end.
+
+    Definition sat inputs :=
+      pftree combines_at_src (input_claims inputs).
+
+
   End __.
+  Arguments ok {_ _ _} cg lg.
 End logic_graph.
 
 Section __.
@@ -191,27 +215,6 @@ Section __.
   Context {node_state claim : Type}.
   Context {G : graph_sem message label node node_state} {L : logic_sem message node claim}.
   Context {Hok : graph_ok G L}.
-
-  Definition combines_at_src (sc : source * claim) (hyps : list (source * claim)) :=
-    exists n c, sc = (node_source n, c) /\ combines n hyps c.
-
-  Definition input_claims inputs (sc : source * claim) : Prop :=
-    let (s, P) := sc in
-    match s with
-    | input_source => interp_claim input_source P inputs
-    | node_source loc => interp_claim (node_source loc) P []
-    end.
-
-  Definition graph_sat inputs :=
-    pftree combines_at_src (input_claims inputs).
-
-  Definition init_gns n : graph_node_state :=
-    {| gns_node_state := init n;
-      gns_trace := [];
-      gns_queue := [] |}.
-
-  Definition init_graph_state : graph_state :=
-    {| graph_nodes := init_gns; graph_output_queue := [] |}.
 
   Lemma outputs_at_forward_to keep msgs gs t n :
     outputs_at (forward_to keep msgs gs) t n = outputs_at gs t n.
