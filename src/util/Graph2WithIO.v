@@ -16,7 +16,7 @@ Module comp_graph.
 
   Module node.
     Section __.
-      Context {message node_id} {cg : params message node_id}.
+      Context {message} {node_id : nodeT} {cg : params message node_id}.
 
       Record node :=
         { worker : worker_state;
@@ -99,54 +99,47 @@ Module comp_graph.
       | output_destn => gs.(outbox)
       | node_destn n => (gs.(nodes) n).(node.inbox)
       end.
+
+    Definition inputs_of_outputs (outputs : source -> list message) destn :=
+      flat_map (fun n => filter (forward n destn) (outputs n)) (Fin.all _).
   End __.
 End comp_graph. Abbreviation comp_graph := comp_graph.comp_graph.
 
-Module logic_sem.
-  Class logic_sem {message : Type} {node : nodeT} {claim : Type} :=
-    { interp_claim : source -> claim -> list message -> Prop;
-      npred_transf : node -> list message -> claim -> Prop;
+Module logic_graph.
+  Import comp_graph.
+  Class params (message : Type) (node_id : nodeT) :=
+    { claim : Type;
+      interp_claim : source -> claim -> list message -> Prop;
+      npred_transf : node_id -> list message -> claim -> Prop;
       safe : source -> list message -> Prop;
-      combines : node -> list (source * claim) -> claim -> Prop }.
-  Arguments logic_sem : clear implicits.
-End logic_sem. Abbreviation logic_sem := logic_sem.logic_sem.
+      combines : node_id -> list (source * claim) -> claim -> Prop }.
 
-Import graph_sem logic_sem.
-
-Section __.
-  Context {message label : Type} {node : nodeT} {node_fin : Fin.Fin node} {node_state claim : Type}.
-  Context {G : graph_sem message label node node_state} {L : logic_sem message node claim}.
-
-  Definition inputs_of_outputs (outputs : source -> list message) destn :=
-    flat_map (fun n => filter (forward n destn) (outputs n)) (Fin.all _).
-
-  (*TODO can we just have d of type node?*)
-  Definition safe_inputs (d : destn) (inps : list message) :=
-    exists ojs,
-      (forall n', safe n' (ojs n')) /\
-        Permutation inps (inputs_of_outputs ojs d).
-
-  Definition suffices loc (hyps : list (source * claim)) P :=
-    forall ojs,
-      (forall n', safe n' (ojs n')) ->
-      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) ->
-      npred_transf loc (inputs_of_outputs ojs (node_destn loc)) P.
-
-  Definition decomposes ojs d (Q : list message -> Prop) :=
-    exists hyps,
-      (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
-        forall ojs',
-          (forall n', safe n' (ojs' n')) ->
-          (forall c s, In (s, c) hyps -> interp_claim s c (ojs' s)) ->
-          Q (inputs_of_outputs ojs' d).
-End __.
-
-Module graph_ok.
   Section __.
-    Context {message label : Type} {node : nodeT} {node_fin : Fin.Fin node} {node_state claim : Type}.
+    Context {message} {node_id : nodeT} {node_id_fin : Fin.Fin node_id}
+      {cg : comp_graph.params message node_id} {lg : params message node_id}.
 
-    Class graph_ok (G : graph_sem message label node node_state) (L : logic_sem message node claim) :=
-      { nodes_input_total : forall n, input_total (node_step n);
+    (*TODO can we just have d of type node?*)
+    Definition safe_inputs (d : destn) (inps : list message) :=
+      exists ojs,
+        (forall n', safe n' (ojs n')) /\
+          Permutation inps (comp_graph.inputs_of_outputs ojs d).
+
+    Definition suffices loc (hyps : list (source * claim)) P :=
+      forall ojs,
+        (forall n', safe n' (ojs n')) ->
+        (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) ->
+        npred_transf loc (comp_graph.inputs_of_outputs ojs (node_destn loc)) P.
+
+    Definition decomposes ojs d (Q : list message -> Prop) :=
+      exists hyps,
+        (forall c s, In (s, c) hyps -> interp_claim s c (ojs s)) /\
+          forall ojs',
+            (forall n', safe n' (ojs' n')) ->
+            (forall c s, In (s, c) hyps -> interp_claim s c (ojs' s)) ->
+            Q (comp_graph.inputs_of_outputs ojs' d).
+
+    Class ok :=
+      { nodes_input_total : forall n, input_total (worker_step n);
 
         safe_mono : forall n, multiset_monotone_dec (safe n);
 
@@ -159,18 +152,18 @@ Module graph_ok.
           interp_claim n c inps';
 
         safe_preserved : forall n t st,
-          star (node_step n) (init n) t st ->
+          star (worker_step n) (worker_init n) t st ->
           safe_inputs (node_destn n) (flat_map inputs_of t) ->
           safe (node_source n) (flat_map outputs_of t);
 
         npred_transf_sound : forall n t P st,
           npred_transf n (flat_map inputs_of t) P ->
           safe_inputs (node_destn n) (flat_map inputs_of t) ->
-          star (node_step n) (init n) t st ->
-          eventually (will_step (node_step n) (safe_inputs (node_destn n))) (fun '(_, t') => interp_claim (node_source n) P (flat_map outputs_of t')) (st, t);
+          star (worker_step n) (worker_init n) t st ->
+          eventually (will_step (worker_step n) (safe_inputs (node_destn n))) (fun '(_, t') => interp_claim (node_source n) P (flat_map outputs_of t')) (st, t);
 
         npred_transf_complete : forall n t st P,
-          star (node_step n) (init n) t st ->
+          star (worker_step n) (worker_init n) t st ->
           safe_inputs (node_destn n) (flat_map inputs_of t) ->
           interp_claim (node_source n) P (flat_map outputs_of t) ->
           npred_transf n (flat_map inputs_of t) P;
@@ -190,9 +183,7 @@ Module graph_ok.
           submultiset inps inps' ->
           npred_transf n inps' P }.
   End __.
-End graph_ok. Abbreviation graph_ok := graph_ok.graph_ok.
-
-Import graph_ok.
+End logic_graph.
 
 Section __.
   Context {message label : Type} {node : nodeT}.
