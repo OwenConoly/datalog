@@ -349,21 +349,6 @@ Section Distributed.
   Definition distributed_step :=
     comp_graph.step (cg := distributed_comp_graph).
 
-  Lemma distributed_sat_sound loc P t gs :
-    star distributed_step comp_graph.init t gs ->
-    safe_output R_senders input_source (flat_map inputs_of t) ->
-    distributed_sat (flat_map inputs_of t) (loc, P) ->
-    eventually (will_step distributed_step (safe_output R_senders input_source)) (fun '(gs', t') => claim.interp loc P (comp_graph.outputs_at gs' t' loc)) (gs, t).
-  Proof. intros. eapply (logic_graph.sat_sound (lg := distributed_logic_graph)); eassumption. Qed.
-
-  (*TODO package the hypotheses to Graph2WithIO in a record so that we don't repeatedly prove them (both here and in distributed_sat_sound, for example)*)
-  Lemma distributed_sat_complete t gs loc P :
-    star distributed_step comp_graph.init t gs ->
-    safe_output R_senders input_source (flat_map inputs_of t) ->
-    claim.interp loc P (comp_graph.outputs_at gs t loc) ->
-    distributed_sat (flat_map inputs_of t) (loc, P).
-  Proof. intros. eapply (logic_graph.sat_complete (lg := distributed_logic_graph)); eassumption. Qed.
-
   Definition distributed_output_sat :=
     logic_graph.output_sat (cg := distributed_comp_graph) (lg := distributed_logic_graph).
 
