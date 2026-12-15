@@ -2,7 +2,6 @@ From coqutil Require Import Semantics.OmniSmallstepCombinators.
 From coqutil Require Import Eqb Tactics Tactics.fwd.
 From Stdlib Require Import List Permutation Relations.
 From Datalog Require Import Smallstep FinTypeclass Function List Relations Eqb Tactics.
-From Datalog Require Import MessagelessSmallstep.
 Import ListNotations.
 
 Definition nodeT := Type. Existing Class nodeT.
