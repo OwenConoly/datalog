@@ -7,14 +7,9 @@ Import ListNotations.
 Import node.
 
 Section __.
-  Context {node_prog node_state : Type}.
+  Context {node_state : Type}.
   Context {message label : Type}.
-  Context (node_step : node_prog -> node_state -> IO_event label message -> node_state -> Prop).
-
-  Record fnode_prog :=
-    { fnode_rules : node_prog;
-      fnode_keep : message -> source -> bool
-    }.
+  Context (node_step : node_state -> IO_event label message -> node_state -> Prop).
 
   Record fnode_state :=
     { fnode_node : node_state;
@@ -23,11 +18,11 @@ Section __.
     }.
 
   Variant fnode_label :=
-    | deduce_label (_ : label)
-    | forward_label (_ : message)
-    | consume_label (_ : message).
+  | deduce_label (_ : label)
+  | forward_label (_ : message)
+  | consume_label (_ : message).
 
-  Inductive fnode_step (fp : fnode_prog) (self : node_id) :
+  Variant fnode_step (fnode_keep : message -> source -> bool) (self : node_id) :
     fnode_state -> IO_event fnode_label (message * source) -> fnode_state -> Prop :=
   | fnode_input fs m :
     fnode_step _ _ fs (I_event m)
@@ -35,7 +30,7 @@ Section __.
                   fnode_pending := m :: fs.(fnode_pending);
                   fnode_to_consume := fs.(fnode_to_consume) |}
   | fnode_deduce fs ns' lbl outs :
-    node_step fp.(fnode_rules) fs.(fnode_node) (O_event lbl outs) ns' ->
+    node_step fs.(fnode_node) (O_event lbl outs) ns' ->
     fnode_step _ _ fs (O_event (deduce_label lbl) [])
                {| fnode_node := ns';
                   fnode_pending := map (fun f => (f, node_source self)) outs ++ fs.(fnode_pending);
@@ -46,28 +41,27 @@ Section __.
                {| fnode_node := fs.(fnode_node);
                   fnode_pending := q1 ++ q2;
                   fnode_to_consume :=
-                    if fp.(fnode_keep) f orig
+                    if fnode_keep f orig
                     then (f, orig) :: fs.(fnode_to_consume)
                     else fs.(fnode_to_consume) |}
   | fnode_consume fs ns' q1 q2 f orig :
     fs.(fnode_to_consume) = q1 ++ (f, orig) :: q2 ->
-    node_step fp.(fnode_rules) fs.(fnode_node) (I_event f) ns' ->
+    node_step fs.(fnode_node) (I_event f) ns' ->
     fnode_step _ _ fs (O_event (consume_label f) [])
                {| fnode_node := ns';
                   fnode_pending := fs.(fnode_pending);
                   fnode_to_consume := q1 ++ q2 |}.
 
 End __.
-Arguments fnode_prog : clear implicits.
 Arguments fnode_label : clear implicits.
 Arguments fnode_state : clear implicits.
 
 Section __.
   Context `{params : datalog_params}.
-  Context {node_prog node_state : Type}.
+  Context {node_state : Type}.
   Context {label : Type}.
   #[local] Instance sender_label : sender_labelT := source.
-  Context (node_step : node_prog -> node_state -> IO_event label message -> node_state -> Prop).
+  Context (node_step : node_id -> node_state -> IO_event label message -> node_state -> Prop).
   Context (nforward : source -> rel -> list destn).
   Context {forwarding_table : map.map (rel * source) (list destn)}.
   Context {forwarding_tables : map.map source forwarding_table}.
@@ -75,7 +69,6 @@ Section __.
   Context {forwarding_tables_ok : map.ok forwarding_tables}.
   Context {graph : graph.graph location} {graph_ok : graph.ok graph}.
   Context (fts : forwarding_tables).
-  Context (prog_at : node_id -> node_prog).
 
   Local Abbreviation fgraph_node_state :=
     (graph_node_state (message * source) (fnode_label message label) (fnode_state node_state message)).
@@ -101,7 +94,7 @@ Section __.
   Definition ngraph_step :=
     graph_step
       nforwardb
-      (fun n => node_step (prog_at n)).
+      node_step.
 
   Definition fforward (s : source) (mn : rel * source) : list destn :=
     get_or_default (get_or_default fts s) mn.
@@ -114,16 +107,15 @@ Section __.
     | I_event msg => e' = I_event (msg, input_source)
     end.
 
-  Definition fprog_at n : fnode_prog node_prog message :=
-    {| fnode_rules := prog_at n;
-       fnode_keep := fun f orig => inb (node_destn n) (nforward orig (message.rel f)) |}.
+  Definition fnode_keep_at n :=
+    fun f orig => inb (node_destn n) (nforward orig (message.rel f)).
 
   Definition fgraph_step g1 e g2 :=
     exists e',
       corresp e e' /\
         graph_step
           fforwardb
-          (fun n => fnode_step node_step (fprog_at n) n)
+          (fun n => fnode_step (node_step n) (fnode_keep_at n) n)
           g1 e' g2.
 
   Definition silent_event (e : fnIO_event) :=
@@ -1273,614 +1265,5 @@ Section __.
       + eapply dm_reachable_incl; [ | exact Hmr ].
         cbv [dest_msgs]. cbn [graph_nodes graph_output_queue]. rewrite Hoq, !map_app.
         cbn [map]. rewrite !app_assoc. apply incl_middle.
-  Qed.
-
-  Lemma forwarding_R_silent_step s1 t1 s2 t2 e s1' :
-    forwarding_R s1 t1 s2 t2 ->
-    fgraph_step s1 e s1' ->
-    silent_event e ->
-    forwarding_R s1' (e :: t1) s2 t2.
-  Proof.
-    intros [Hinp Hout Hwf1 Hnodes Hdel] Hstep Hsilent.
-    pose proof (fgraph_step_preserves_state_wf _ _ _ Hwf1 Hstep) as Hwf'.
-    destruct Hwf1 as [Hcompat Hwf Hmr].
-    destruct Hstep as (e' & Hcorr & Hstep). invert Hstep; try invert_receive.
-    - destruct e; simpl in Hcorr; fwd; [ destruct Hsilent | congruence ].
-    - destruct e; simpl in Hcorr; congruence || fwd.
-      match goal with Hg : map.get _ _ = Some _ |- _ => rename Hg into Hget1 end.
-      match goal with Hf : fnode_step _ _ _ _ _ _ |- _ => invert Hf end.
-      + destruct Hsilent.
-      + match goal with Hp : fnode_pending _ = _ |- _ => rename Hp into Hpend end.
-        pose proof (Forall2_map_get_l _ _ _ _ _ Hnodes Hget1) as (ngns & Hget2 & Hngns).
-        assert (Hre : graph.reaches (forwarding_graph (message.rel f, orig))
-                        (loc_of_source orig) (node_loc n))
-          by (eapply msgs_reachable_pending; [ exact Hmr | exact Hget1 | exact Hpend ]).
-        constructor; cbn [flat_map inputs_of outputs_of app
-                          forward_to graph_nodes graph_output_queue
-                          fprog_at fnode_keep].
-        * exact Hinp.
-        * exact Hout.
-        * exact Hwf'.
-        * apply Forall2_map_map_values'_l. simpl.
-          eapply Forall2_map_put_l; [ | exact Hget2 | simpl; exact Hngns ].
-          eapply Forall2_map_impl; [ exact Hnodes | ]. simpl. auto.
-        * intros dest Hdest. destruct (Hdel dest Hdest) as (Q & HQ & Htr).
-          cbv [delivered_to].
-          setoid_rewrite arrived_forward_to. setoid_rewrite arrived_put.
-          destr (eqb dest (node_destn n)).
-          2: { exists Q. split; [ exact HQ | ].
-               eapply travelling_to_forwarding_step
-                 with (s := node_source n) (f := f) (orig := orig).
-               - eapply is_locally_tree_reaches; [ exact Hre | apply Htree ].
-               - destruct dest; cbn [loc_of_source loc_of_dest]; congruence.
-               - eexists. split.
-                 2: { apply dest_msgs_forward_to.
-                      eapply forwarding_compatible_same_domain; [ exact Hcompat | ].
-                      cbn [graph_nodes]. eapply same_domain_put_r. exact Hget1. }
-                 cbn [loc_of_source]. eapply dest_msgs_dequeue; [ exact Hget1 | ].
-                 eapply all_pending_msgs_dequeue;
-                   [ reflexivity | reflexivity | exact Hpend ].
-               - exact Htr. }
-          setoid_rewrite dest_msgs_forward_to.
-          2: { eapply forwarding_compatible_same_domain; [ exact Hcompat | ].
-               cbn [graph_nodes]. eapply same_domain_put_r. exact Hget1. }
-          destr (inb (node_destn n) (nforward orig (message.rel f))).
-          -- eapply travelling_to_in in Htr as Hf.
-             2: { eapply in_node_dest_msgs; [ exact Hget1 | ].
-                  cbv [all_pending_msgs]. apply in_or_app. right. rewrite Hpend.
-                  apply in_or_app. right. left. reflexivity. }
-             2: { exact E. }
-             apply in_split in Hf. destruct Hf as (Qa & Qb & ->).
-             exists (Qa ++ Qb). split.
-             { rewrite HQ. erewrite arrived_get by exact Hget1.
-               cbn [map fst fnode_to_consume gns_node_state app].
-               rewrite !app_assoc. symmetry. apply Permutation_middle. }
-             apply travelling_to_app with (queueA := []).
-             { apply travelling_to_forwarded_no_return. exact Hre. }
-             eapply travelling_to_app_inv with (qa := [f]).
-             2: { pose proof (travelling_to_at_dest f orig (node_destn n)) as Hat.
-                  destr (nforwardb orig (node_destn n) f); [ exact Hat | contradiction ]. }
-             rewrite <- Permutation_middle in Htr.
-             eapply travelling_to_perm; [ | reflexivity | exact Htr ].
-             eapply dest_msgs_dequeue; [ exact Hget1 | ].
-             eapply all_pending_msgs_dequeue; [ reflexivity | reflexivity | exact Hpend ].
-          -- exists Q. split.
-             { rewrite HQ. erewrite arrived_get by exact Hget1. reflexivity. }
-             apply travelling_to_app with (queueA := []).
-             { apply travelling_to_forwarded_no_return. exact Hre. }
-             eapply travelling_to_app_inv with (qa := []).
-             2: { pose proof (travelling_to_at_dest f orig (node_destn n)) as Hat.
-                  destr (nforwardb orig (node_destn n) f); [ contradiction | exact Hat ]. }
-             eapply travelling_to_perm; [ | reflexivity | exact Htr ].
-             eapply dest_msgs_dequeue; [ exact Hget1 | ].
-             eapply all_pending_msgs_dequeue; [ reflexivity | reflexivity | exact Hpend ].
-      + destruct Hsilent.
-    - destruct e; simpl in Hcorr; congruence || fwd.
-      match goal with Hg : map.get _ _ = Some _ |- _ => rename Hg into Hget1 end.
-      match goal with Hq : gns_queue _ = _ |- _ => rename Hq into Hqueue end.
-      match goal with Hf : fnode_step _ _ _ _ _ _ |- _ => invert Hf end.
-      pose proof (Forall2_map_get_l _ _ _ _ _ Hnodes Hget1) as (ngns & Hget2 & Hngns).
-      constructor; cbn [flat_map inputs_of outputs_of app graph_nodes graph_output_queue].
-      + exact Hinp.
-      + exact Hout.
-      + exact Hwf'.
-      + eapply Forall2_map_put_l; [ | exact Hget2 | simpl; exact Hngns ].
-        eapply Forall2_map_impl; [ exact Hnodes | ]. auto.
-      + intros dest Hdest. destruct (Hdel dest Hdest) as (Q & HQ & Htr).
-        exists Q. split.
-        { erewrite arrived_put_unchanged by (eassumption || reflexivity). exact HQ. }
-        rewrite dest_msgs_put with (new := []).
-        2: exact Hget1.
-        2: { cbv [all_pending_msgs]. simpl. rewrite Hqueue. rewrite <- !app_assoc.
-             apply Permutation_app_head. symmetry. apply Permutation_middle. }
-        simpl. exact Htr.
-    - destruct e; simpl in Hcorr; congruence || fwd. destruct Hsilent.
-  Qed.
-
-  Lemma in_dest_msgs_inv (s : fgstate) loc m :
-    In (loc, m) (dest_msgs s) ->
-    (exists n ns, loc = node_loc n /\ map.get s.(graph_nodes) n = Some ns
-                  /\ In m (all_pending_msgs ns))
-    \/ (loc = output_loc /\ In m s.(graph_output_queue)).
-  Proof.
-    cbv [dest_msgs]. intros Hin. apply in_app_or in Hin. destruct Hin as [Hin | Hin].
-    - left. apply in_flat_map in Hin. destruct Hin as ((n, ns) & Htup & Hin).
-      apply in_map_iff in Hin. destruct Hin as (m' & Heq & Hm'). fwd.
-      exists n, ns. split; [ reflexivity | ].
-      split; [ apply map.tuples_spec, Htup | exact Hm' ].
-    - right. apply in_map_iff in Hin. destruct Hin as (m' & Heq & Hm'). fwd.
-      split; [ reflexivity | exact Hm' ].
-  Qed.
-
-  Lemma fgraph_to_pending (s : fgstate) n ns m :
-    map.get s.(graph_nodes) n = Some ns ->
-    In m (all_pending_msgs ns) ->
-    exists s' t ns',
-      star fgraph_step s t s' /\
-      Forall silent_event t /\
-      map.get s'.(graph_nodes) n = Some ns' /\
-      In m ns'.(gns_node_state).(fnode_pending).
-  Proof.
-    intros Hget Hin. cbv [all_pending_msgs] in Hin. apply in_app_or in Hin.
-    destruct Hin as [Hin | Hin].
-    2: { exists s, [], ns. split; [ apply star_refl | ]. split; [ constructor | ].
-         split; [ exact Hget | exact Hin ]. }
-    apply in_split in Hin. destruct Hin as (ms1 & ms2 & Hms).
-    eexists _, [O_event (receive n m) []], _. split.
-    { apply star_one. cbv [fgraph_step]. eexists. split.
-      { cbn [corresp]. exists []. split; reflexivity. }
-      eapply gstep_receive; [ exact Hget | eapply receive_step_intro; [ apply fnode_input | exact Hms ] ]. }
-    split; [ repeat constructor | ].
-    cbn [graph_nodes]. rewrite map.get_put_same.
-    split; [ reflexivity | ]. cbn [gns_node_state fnode_pending]. left. reflexivity.
-  Qed.
-
-  Lemma in_forward_to_dest_msgs keep msgs (s : fgstate) m msg :
-    map.get s.(graph_nodes) m <> None ->
-    In msg (filter (keep (node_destn m)) msgs) ->
-    In (node_loc m, msg) (dest_msgs (forward_to keep msgs s)).
-  Proof.
-    intros Hm Hin. destruct (map.get s.(graph_nodes) m) as [ms|] eqn:Hget; [ | congruence ].
-    eapply in_node_dest_msgs.
-    - cbn [forward_to graph_nodes]. rewrite get_map_values', Hget. reflexivity.
-    - rewrite all_pending_msgs_enqueue. apply in_or_app. left. exact Hin.
-  Qed.
-
-  Lemma in_forward_to_output keep msgs (s : fgstate) msg :
-    In msg (filter (keep output_destn) msgs) ->
-    In (output_loc, msg) (dest_msgs (forward_to keep msgs s)).
-  Proof.
-    intros Hin. destruct msg as (f, orig). apply in_output_dest_msgs.
-    cbn [forward_to graph_output_queue]. apply in_or_app. left. exact Hin.
-  Qed.
-
-  Lemma fgraph_route_to (s : fgstate) n ns f orig d :
-    forwarding_compatible s.(graph_nodes) ->
-    map.get s.(graph_nodes) n = Some ns ->
-    In (f, orig) ns.(gns_node_state).(fnode_pending) ->
-    In d (fforward (node_source n) (message.rel f, orig)) ->
-    exists s',
-      fgraph_step s (O_event (run n (forward_label f)) []) s' /\
-      In (loc_of_dest d, (f, orig)) (dest_msgs s').
-  Proof.
-    intros Hcompat Hget Hin Hd.
-    apply in_split in Hin. destruct Hin as (q1 & q2 & Hq).
-    eexists. split.
-    { eexists. split.
-      { cbn [corresp]. exists []. split; reflexivity. }
-      eapply gstep_run; [ exact Hget | ]. apply fnode_route. exact Hq. }
-    assert (Hkeep : filter (fforwardb (node_source n) d) [(f, orig)] = [(f, orig)]).
-    { rewrite filter_fforwardb_single. destr (inb d (fforward (node_source n) (message.rel f, orig)));
-        [ reflexivity | contradiction ]. }
-    destruct d as [m | ].
-    - apply in_forward_to_dest_msgs; [ | rewrite Hkeep; left; reflexivity ].
-      cbn [graph_nodes]. destr (eqb n m).
-      { rewrite map.get_put_same. congruence. }
-      rewrite map.get_put_diff by (symmetry; exact E).
-      apply (proj2 (Hcompat m)). eapply (forwarding_wf (node_source n) (f, orig)).
-      cbn [fforwardb]. apply (proj2 (inb_true_iff _ _)). exact Hd.
-    - apply in_forward_to_output. rewrite Hkeep. left. reflexivity.
-  Qed.
-
-  Lemma fgraph_route_keeps (s : fgstate) n ns f orig :
-    map.get s.(graph_nodes) n = Some ns ->
-    In (f, orig) ns.(gns_node_state).(fnode_pending) ->
-    In (node_destn n) (nforward orig (message.rel f)) ->
-    exists s',
-      fgraph_step s (O_event (run n (forward_label f)) []) s' /\
-      In (f, orig) (to_consume_at s' n).
-  Proof.
-    intros Hget Hin Hkeep.
-    apply in_split in Hin. destruct Hin as (q1 & q2 & Hq).
-    eexists. split.
-    { eexists. split.
-      { cbn [corresp]. exists []. split; reflexivity. }
-      eapply gstep_run; [ exact Hget | ]. apply fnode_route. exact Hq. }
-    cbv [to_consume_at]. cbn [forward_to graph_nodes]. rewrite get_map_values'.
-    rewrite map.get_put_same.
-    cbn [option_map unwrap_or_default unwrap_or enqueue gns_node_state fnode_to_consume fprog_at fnode_keep].
-    rewrite_true (inb (node_destn n) (nforward orig (message.rel f))) by assumption.
-    left. reflexivity.
-  Qed.
-
-  Lemma forwarding_R_silent_star s1 t1 s2 t2 t1' s1' :
-    forwarding_R s1 t1 s2 t2 ->
-    star fgraph_step s1 t1' s1' ->
-    Forall silent_event t1' ->
-    forwarding_R s1' (t1' ++ t1) s2 t2.
-  Proof.
-    intros HR Hstar. induction Hstar as [ | t0 sa e sb Hstar IH Hstep ].
-    - intros _. exact HR.
-    - intros Hsil. apply Forall_cons_iff in Hsil. destruct Hsil as [Hsile Hsil0].
-      eapply forwarding_R_silent_step; try eassumption. apply IH, Hsil0.
-  Qed.
-
-  Lemma fgraph_hop (s1 : fgstate) t1 s2 t2 f orig loc next :
-    forwarding_R s1 t1 s2 t2 ->
-    In (loc, (f, orig)) (dest_msgs s1) ->
-    graph.edge (forwarding_graph (message.rel f, orig)) loc next ->
-    exists s1' t1',
-      star fgraph_step s1 t1' s1' /\
-      Forall silent_event t1' /\
-      In (next, (f, orig)) (dest_msgs s1').
-  Proof.
-    intros HR Hin Hedge.
-    apply forwarding_graph_spec in Hedge. destruct Hedge as (src & d & Hd & Hsrc & Hnext).
-    apply in_dest_msgs_inv in Hin.
-    destruct Hin as [(n & ns & Hloc & Hget & Hpend) | (Hloc & Hout)].
-    2: { subst loc. destruct src; discriminate Hsrc. }
-    subst loc. assert (src = node_source n) by (destruct src; simpl in Hsrc; congruence).
-    subst src.
-    destruct (fgraph_to_pending s1 n ns (f, orig) Hget Hpend)
-      as (sa & ta & ns' & Hstara & Hsila & Hgeta & Hpenda).
-    pose proof (forwarding_R_silent_star _ _ _ _ _ _ HR Hstara Hsila) as HRa.
-    destruct (fgraph_route_to sa n ns' f orig d HRa.(fR_wf).(fwf_compat) Hgeta Hpenda Hd)
-      as (sb & Hstep & Hinb).
-    exists sb, (O_event (run n (forward_label f)) [] :: ta). split.
-    { eapply star_step; eassumption. }
-    split.
-    { constructor; [ exact I | exact Hsila ]. }
-    subst next. exact Hinb.
-  Qed.
-
-  Lemma fgraph_deliver (s1 : fgstate) t1 s2 t2 f orig loc p dst :
-    forwarding_R s1 t1 s2 t2 ->
-    In (loc, (f, orig)) (dest_msgs s1) ->
-    graph.path_to (forwarding_graph (message.rel f, orig)) loc p dst ->
-    exists s1' t1',
-      star fgraph_step s1 t1' s1' /\
-      Forall silent_event t1' /\
-      In (dst, (f, orig)) (dest_msgs s1').
-  Proof.
-    revert s1 t1 loc.
-    induction p as [| next p' IH]; intros s1 t1 loc HR Hin (Hpath & Hlast).
-    - simpl in Hlast. subst dst. exists s1, []. split; [ apply star_refl | ].
-      split; [ constructor | exact Hin ].
-    - destruct Hpath as [Hedge Hpath'].
-      destruct (fgraph_hop s1 t1 s2 t2 f orig loc next HR Hin Hedge)
-        as (sa & ta & Hstara & Hsila & Hina).
-      rewrite last_cons in Hlast.
-      destruct (IH sa (ta ++ t1) next
-                  (forwarding_R_silent_star _ _ _ _ _ _ HR Hstara Hsila)
-                  Hina (conj Hpath' Hlast))
-        as (sb & tb & Hstarb & Hsilb & Hinb).
-      exists sb, (tb ++ ta). split; [ eapply star_app; eassumption | ].
-      split; [ | exact Hinb ]. apply Forall_app. split; assumption.
-  Qed.
-
-  Lemma fgraph_deliver_to_node (s1 : fgstate) t1 s2 t2 n f :
-    forwarding_R s1 t1 s2 t2 ->
-    valid_dest (node_destn n) ->
-    In f (queue_at_dest s2 (node_destn n)) ->
-    exists s1' t1' orig,
-      star fgraph_step s1 t1' s1' /\
-      Forall silent_event t1' /\
-      In (f, orig) (to_consume_at s1' n).
-  Proof.
-    intros HR Hvalid Hin.
-    destruct (HR.(fR_delivered) (node_destn n) Hvalid) as (Q & HQ & Htr).
-    eapply Permutation_in in Hin; [ | exact HQ ].
-    apply in_app_or in Hin. destruct Hin as [Hin | Hin].
-    { cbn [arrived] in Hin. apply in_map_iff in Hin.
-      destruct Hin as ((f', orig) & Hfst & Hin). simpl in Hfst. subst f'.
-      exists s1, [], orig. split; [ apply star_refl | ].
-      split; [ constructor | exact Hin ]. }
-    eapply travelling_to_in_inv in Hin; [ | exact Htr ].
-    destruct Hin as (loc & orig & Hdm & (p & Hpath) & Hroute).
-    destruct (fgraph_deliver s1 t1 s2 t2 f orig loc p (loc_of_dest (node_destn n))
-                HR Hdm Hpath) as (sa & ta & Hstara & Hsila & Hina).
-    cbn [loc_of_dest] in Hina. apply in_dest_msgs_inv in Hina.
-    destruct Hina as [(m & ms & Hloc & Hgetm & Hpend) | (Hloc & _)]; [ | discriminate Hloc ].
-    injection Hloc as Hnm. subst m.
-    destruct (fgraph_to_pending sa n ms (f, orig) Hgetm Hpend)
-      as (sb & tb & ms' & Hstarb & Hsilb & Hgetb & Hpendb).
-    destruct (fgraph_route_keeps sb n ms' f orig Hgetb Hpendb Hroute) as (sc & Hstepc & Hinc).
-    exists sc, (O_event (run n (forward_label f)) [] :: (tb ++ ta)), orig.
-    split.
-    { eapply star_step; [ eapply star_app; eassumption | exact Hstepc ]. }
-    split; [ | exact Hinc ]. constructor; [ exact I | ].
-    apply Forall_app. split; assumption.
-  Qed.
-
-  Lemma fgraph_deliver_to_output (s1 : fgstate) t1 s2 t2 f :
-    forwarding_R s1 t1 s2 t2 ->
-    In f s2.(graph_output_queue) ->
-    exists s1' t1' orig,
-      star fgraph_step s1 t1' s1' /\
-      Forall silent_event t1' /\
-      In (f, orig) s1'.(graph_output_queue).
-  Proof.
-    intros HR Hin.
-    destruct (HR.(fR_delivered) output_destn I) as (Q & HQ & Htr).
-    cbn [arrived app] in HQ.
-    eapply Permutation_in in Hin; [ | exact HQ ].
-    eapply travelling_to_in_inv in Hin; [ | exact Htr ].
-    destruct Hin as (loc & orig & Hdm & (p & Hpath) & _).
-    destruct (fgraph_deliver s1 t1 s2 t2 f orig loc p (loc_of_dest output_destn)
-                HR Hdm Hpath) as (sa & ta & Hstara & Hsila & Hina).
-    cbn [loc_of_dest] in Hina. apply in_dest_msgs_inv in Hina.
-    destruct Hina as [(m & ms & Hloc & _ & _) | (_ & Hout)]; [ discriminate Hloc | ].
-    exists sa, ta, orig. split; [ exact Hstara | ]. split; [ exact Hsila | exact Hout ].
-  Qed.
-
-  Lemma forwarding_R_ngraph_compat s1 t1 s2 t2 :
-    forwarding_R s1 t1 s2 t2 ->
-    forwarding_compatible s2.(graph_nodes).
-  Proof.
-    intros HR.
-    eapply forwarding_compatible_same_domain; [ exact HR.(fR_wf).(fwf_compat) | ].
-    eapply Forall2_map_same_domain. exact HR.(fR_nodes).
-  Qed.
-
-  Lemma fgraph_weak_sims_ngraph :
-    weak_sim fgraph_step ngraph_step forwarding_R.
-  Proof.
-    intros s1 t1 s1' s2 t2 e HR Hstep.
-    destruct (silent_event_dec e) as [Hsil | Hsil].
-    { exists s2, []. split; [ apply star_refl | ]. split.
-      { symmetry. apply silent_event_inputs, Hsil. }
-      eapply forwarding_R_silent_step; eassumption. }
-    pose proof Hstep as Hstep0.
-    destruct Hstep as (e' & Hcorr & Hstep). invert Hstep; try invert_receive.
-    - destruct e as [me | lble outse]; simpl in Hcorr; fwd. 2: congruence.
-      eexists _, [I_event me]. split; [ apply star_one, gstep_input | ].
-      split; [ reflexivity | ].
-      constructor.
-      + cbn [flat_map app inputs_of]. f_equal. exact HR.(fR_inputs).
-      + exact HR.(fR_outputs).
-      + eapply fgraph_step_preserves_state_wf; [ exact HR.(fR_wf) | exact Hstep0 ].
-      + apply Forall2_map_map_values'_l, Forall2_map_map_values'_r.
-        eapply Forall2_map_impl; [ exact HR.(fR_nodes) | ]. simpl. auto.
-      + eapply delivered_to_gain
-          with (sent := fun d => filter (nforwardb input_source d) [me]).
-        * apply dest_msgs_forward_to. exact HR.(fR_wf).(fwf_compat).
-        * intros d. apply arrived_forward_to.
-        * intros d Hd. rewrite queue_at_dest_forward_to;
-            [ reflexivity | apply (forwarding_R_ngraph_compat _ _ _ _ HR) | exact Hd ].
-        * intros d. apply travelling_to_forwarded.
-          intro Hc. destruct d; discriminate Hc.
-        * exact HR.(fR_delivered).
-    - destruct e; simpl in Hcorr; congruence || fwd.
-      match goal with Hg : map.get _ _ = Some _ |- _ => rename Hg into Hget1 end.
-      match goal with Hf : fnode_step _ _ _ _ _ _ |- _ => invert Hf end.
-      + match goal with Hn : node_step _ _ _ _ |- _ => rename Hn into Hnstep end.
-        pose proof (Forall2_map_get_l _ _ _ _ _ HR.(fR_nodes) Hget1) as (ngns & Hget2 & Hngns).
-        eexists _, [O_event (run n lbl0) []]. split.
-        { apply star_one. eapply gstep_run; [ exact Hget2 | ].
-          rewrite <- Hngns. exact Hnstep. }
-        split; [ reflexivity | ].
-        rewrite forward_to_nil. rewrite forward_to_nil in Hstep0.
-        constructor.
-        * exact HR.(fR_inputs).
-        * exact HR.(fR_outputs).
-        * eapply fgraph_step_preserves_state_wf; [ exact HR.(fR_wf) | exact Hstep0 ].
-        * apply Forall2_map_map_values'_r. simpl.
-          apply Forall2_map_put_both.
-          -- eapply Forall2_map_impl; [ exact HR.(fR_nodes) | ]. simpl. auto.
-          -- simpl. reflexivity.
-        * eapply delivered_to_gain
-            with (sent := fun d => filter (nforwardb (node_source n) d) outs0).
-          -- eapply dest_msgs_put; [ exact Hget1 | ].
-             cbv [all_pending_msgs]. simpl. rewrite !app_assoc.
-             apply Permutation_app; [ apply Permutation_app_comm | reflexivity ].
-          -- intros d. eapply arrived_put_unchanged; [ exact Hget1 | reflexivity ].
-          -- intros d Hd.
-             rewrite queue_at_dest_forward_to; [ | | exact Hd ].
-             2: { simpl. eapply forwarding_compatible_same_domain;
-                    [ apply (forwarding_R_ngraph_compat _ _ _ _ HR) | ].
-                  eapply same_domain_put_r. exact Hget2. }
-             erewrite queue_at_dest_put_queue;
-               [ reflexivity | exact Hget2 | reflexivity ].
-          -- intros d. rewrite map_map. apply travelling_to_deduced.
-          -- exact HR.(fR_delivered).
-      + destruct (Hsil I).
-      + match goal with Hn : node_step _ _ _ _ |- _ => rename Hn into Hnstep end.
-        match goal with Hp : fnode_to_consume _ = _ |- _ => rename Hp into Hcons end.
-        pose proof (Forall2_map_get_l _ _ _ _ _ HR.(fR_nodes) Hget1) as (ngns & Hget2 & Hngns).
-        assert (Hin : In f (queue_at_dest s2 (node_destn n))).
-        { eapply delivered_to_arrived_incl.
-          { apply HR.(fR_delivered). simpl. apply HR.(fR_wf).(fwf_compat). congruence. }
-          erewrite arrived_get by exact Hget1. rewrite Hcons, map_app.
-          apply in_or_app. right. left. reflexivity. }
-        erewrite queue_at_dest_get in Hin by exact Hget2.
-        apply in_split in Hin. destruct Hin as (ms1 & ms2 & Hms).
-        eexists _, [O_event (receive n f) []]. split.
-        { apply star_one. eapply gstep_receive; [ exact Hget2 | eapply receive_step_intro; [ | exact Hms ] ].
-          rewrite <- Hngns. exact Hnstep. }
-        split; [ reflexivity | ].
-        rewrite forward_to_nil. rewrite forward_to_nil in Hstep0.
-        constructor.
-        * exact HR.(fR_inputs).
-        * exact HR.(fR_outputs).
-        * eapply fgraph_step_preserves_state_wf; [ exact HR.(fR_wf) | exact Hstep0 ].
-        * apply Forall2_map_put_both.
-          -- eapply Forall2_map_impl; [ exact HR.(fR_nodes) | ]. simpl. auto.
-          -- reflexivity.
-        * eapply delivered_to_consume with (s1 := s1) (s2 := s2) (n := n) (f := f).
-          -- eapply dest_msgs_put with (new := []); [ exact Hget1 | reflexivity ].
-          -- intros d Hd. rewrite arrived_put.
-             rewrite_false (eqb d (node_destn n)) by congruence. reflexivity.
-          -- erewrite arrived_get by exact Hget1. rewrite arrived_put.
-             destr (eqb (node_destn n) (node_destn n)); [ | congruence ].
-             cbn [gns_node_state fnode_to_consume].
-             rewrite Hcons, !map_app. cbn [map fst].
-             symmetry. apply Permutation_middle.
-          -- intros d Hd. rewrite queue_at_dest_put.
-             rewrite_false (eqb d (node_destn n)) by congruence. reflexivity.
-          -- erewrite queue_at_dest_get by exact Hget2.
-             erewrite queue_at_dest_get
-               by (cbn [graph_nodes]; apply map.get_put_same).
-             cbn [gns_queue]. rewrite Hms.
-             symmetry. apply Permutation_middle.
-          -- exact HR.(fR_delivered).
-    - destruct e; simpl in Hcorr; congruence || fwd. destruct (Hsil I).
-    - destruct e; simpl in Hcorr; congruence || fwd.
-      match goal with Ho : graph_output_queue _ = _ |- _ => rename Ho into Hoq1 end.
-      destruct m as (m & orig).
-      assert (Hm : In m (map fst s1.(graph_output_queue))).
-      { apply in_map_iff. exists (m, orig). split; [ reflexivity | ].
-        rewrite Hoq1. apply in_app_iff. right. left. reflexivity. }
-      apply (forwarding_R_output_incl_rev _ _ _ _ HR) in Hm.
-      apply in_split in Hm. destruct Hm as (nq1 & nq2 & Hnq).
-      eexists _, [O_event (emit m) [m]]. split.
-      { apply star_one. apply gstep_output. exact Hnq. }
-      split; [ reflexivity | ].
-      constructor.
-      + exact HR.(fR_inputs).
-      + cbn [flat_map app outputs_of map fst]. f_equal. exact HR.(fR_outputs).
-      + eapply fgraph_step_preserves_state_wf; [ exact HR.(fR_wf) | exact Hstep0 ].
-      + exact HR.(fR_nodes).
-      + eapply delivered_to_pop_output with (s1 := s1) (s2 := s2) (m := m) (orig := orig).
-        * apply HR.(fR_wf).(fwf_queues). rewrite Hoq1.
-          apply in_app_iff. right. left. reflexivity.
-        * eapply dest_msgs_output_append with (oms := [(m, orig)]).
-          -- reflexivity.
-          -- cbn [graph_output_queue]. rewrite Hoq1, <- Permutation_middle.
-             reflexivity.
-        * intros d. destruct d; reflexivity.
-        * intros k. reflexivity.
-        * cbn [queue_at_dest graph_output_queue].
-          rewrite Hnq, <- Permutation_middle. reflexivity.
-        * exact HR.(fR_delivered).
-  Qed.
-
-  Lemma ngraph_weak_sims_fgraph :
-    weak_sim ngraph_step fgraph_step (fun ns nt fs ft => forwarding_R fs ft ns nt).
-  Proof.
-    intros ns nt ns' fs ft e HR Hstep.
-    cbv [ngraph_step] in Hstep. invert Hstep; try invert_receive.
-    - eassert (Hstep1 : fgraph_step fs (I_event m) _).
-      { eexists. split; [ reflexivity | apply gstep_input ]. }
-      eexists _, [I_event m]. split; [ apply star_one, Hstep1 | ].
-      split; [ reflexivity | ].
-      constructor.
-      + cbn [flat_map app inputs_of]. f_equal. exact HR.(fR_inputs).
-      + exact HR.(fR_outputs).
-      + eapply fgraph_step_preserves_state_wf; [ exact HR.(fR_wf) | exact Hstep1 ].
-      + apply Forall2_map_map_values'_l, Forall2_map_map_values'_r.
-        eapply Forall2_map_impl; [ exact HR.(fR_nodes) | ]. simpl. auto.
-      + eapply delivered_to_gain
-          with (sent := fun d => filter (nforwardb input_source d) [m]).
-        * apply dest_msgs_forward_to. exact HR.(fR_wf).(fwf_compat).
-        * intros d. apply arrived_forward_to.
-        * intros d Hd. rewrite queue_at_dest_forward_to;
-            [ reflexivity | apply (forwarding_R_ngraph_compat _ _ _ _ HR) | exact Hd ].
-        * intros d. apply travelling_to_forwarded.
-          intro Hc. destruct d; discriminate Hc.
-        * exact HR.(fR_delivered).
-    - destruct (Forall2_map_get_r _ _ _ _ _ HR.(fR_nodes) H) as (fns & Hfns & Hfnseq).
-      rewrite <- Hfnseq in H0.
-      eassert (Hstep1 : fgraph_step fs (O_event (run n (deduce_label lbl)) []) _).
-      { eexists. split.
-        { cbn [corresp]. exists []. split; reflexivity. }
-        eapply gstep_run; [ exact Hfns | ]. apply fnode_deduce. exact H0. }
-      rewrite forward_to_nil in Hstep1.
-      eexists _, [O_event (run n (deduce_label lbl)) []]. split.
-      { apply star_one. exact Hstep1. }
-      split; [ reflexivity | ].
-      constructor.
-      + exact HR.(fR_inputs).
-      + exact HR.(fR_outputs).
-      + eapply fgraph_step_preserves_state_wf; [ exact HR.(fR_wf) | exact Hstep1 ].
-      + apply Forall2_map_map_values'_r. simpl.
-        apply Forall2_map_put_both.
-        * eapply Forall2_map_impl; [ exact HR.(fR_nodes) | ]. simpl. auto.
-        * simpl. reflexivity.
-      + eapply delivered_to_gain
-          with (sent := fun d => filter (nforwardb (node_source n) d) outs).
-        * eapply dest_msgs_put; [ exact Hfns | ].
-          cbv [all_pending_msgs]. simpl. rewrite !app_assoc.
-          apply Permutation_app; [ apply Permutation_app_comm | reflexivity ].
-        * intros d. eapply arrived_put_unchanged; [ exact Hfns | reflexivity ].
-        * intros d Hd.
-          rewrite queue_at_dest_forward_to; [ | | exact Hd ].
-          2: { simpl. eapply forwarding_compatible_same_domain;
-                 [ apply (forwarding_R_ngraph_compat _ _ _ _ HR) | ].
-               eapply same_domain_put_r. exact H. }
-          erewrite queue_at_dest_put_queue;
-            [ reflexivity | exact H | reflexivity ].
-        * intros d. rewrite map_map. apply travelling_to_deduced.
-        * exact HR.(fR_delivered).
-    - destruct (Forall2_map_get_r _ _ _ _ _ HR.(fR_nodes) H) as (fns & Hfns & Hfnseq).
-      assert (Hvalid : valid_dest (node_destn n)).
-      { simpl. apply HR.(fR_wf).(fwf_compat). congruence. }
-      assert (Hin : In m (queue_at_dest ns (node_destn n))).
-      { erewrite queue_at_dest_get by exact H. rewrite H2.
-        apply in_or_app. right. left. reflexivity. }
-      destruct (fgraph_deliver_to_node fs ft ns nt n m HR Hvalid Hin)
-        as (fsa & fta & orig & Hstara & Hsila & Hinc).
-      pose proof (forwarding_R_silent_star _ _ _ _ _ _ HR Hstara Hsila) as HRa.
-      destruct (Forall2_map_get_r _ _ _ _ _ HRa.(fR_nodes) H) as (fnsa & Hfnsa & Hfnsaeq).
-      cbv [to_consume_at] in Hinc. rewrite Hfnsa in Hinc.
-      cbn [option_map unwrap_or_default unwrap_or] in Hinc.
-      apply in_split in Hinc. destruct Hinc as (c1 & c2 & Hc).
-      rewrite <- Hfnsaeq in H1.
-      eassert (Hstep1 : fgraph_step fsa (O_event (run n (consume_label m)) []) _).
-      { eexists. split.
-        { cbn [corresp]. exists []. split; reflexivity. }
-        eapply gstep_run; [ exact Hfnsa | ]. eapply fnode_consume; [ exact Hc | ].
-        exact H1. }
-      rewrite forward_to_nil in Hstep1.
-      eexists _, (O_event (run n (consume_label m)) [] :: fta).
-      split.
-      { eapply star_step; [ exact Hstara | ]. exact Hstep1. }
-      split.
-      { cbn [flat_map inputs_of]. rewrite silent_star_inputs by exact Hsila. reflexivity. }
-      constructor.
-      + exact HRa.(fR_inputs).
-      + exact HRa.(fR_outputs).
-      + eapply fgraph_step_preserves_state_wf; [ exact HRa.(fR_wf) | exact Hstep1 ].
-      + apply Forall2_map_put_both.
-        * eapply Forall2_map_impl; [ exact HRa.(fR_nodes) | ]. simpl. auto.
-        * reflexivity.
-      + eapply delivered_to_consume with (s1 := fsa) (s2 := ns) (n := n) (f := m).
-        * eapply dest_msgs_put with (new := []); [ exact Hfnsa | reflexivity ].
-        * intros d Hd. rewrite arrived_put.
-          rewrite_false (eqb d (node_destn n)) by congruence. reflexivity.
-        * erewrite arrived_get by exact Hfnsa. rewrite arrived_put.
-          destr (eqb (node_destn n) (node_destn n)); [ | congruence ].
-          cbn [gns_node_state fnode_to_consume].
-          rewrite Hc, !map_app. cbn [map fst].
-          symmetry. apply Permutation_middle.
-        * intros d Hd. rewrite queue_at_dest_put.
-          rewrite_false (eqb d (node_destn n)) by congruence. reflexivity.
-        * erewrite queue_at_dest_get by exact H.
-          erewrite queue_at_dest_get
-            by (cbn [graph_nodes]; apply map.get_put_same).
-          cbn [gns_queue]. rewrite H2.
-          symmetry. apply Permutation_middle.
-        * exact HRa.(fR_delivered).
-    - assert (Hin : In m ns.(graph_output_queue)).
-      { rewrite H. apply in_app_iff. right. left. reflexivity. }
-      destruct (fgraph_deliver_to_output fs ft ns nt m HR Hin)
-        as (fsa & fta & orig & Hstara & Hsila & Hout).
-      pose proof (forwarding_R_silent_star _ _ _ _ _ _ HR Hstara Hsila) as HRa.
-      apply in_split in Hout. destruct Hout as (oq1 & oq2 & Hoq).
-      eassert (Hstep1 : fgraph_step fsa (O_event (emit (m, orig)) [m]) _).
-      { eexists. split.
-        { cbn [corresp]. exists [(m, orig)]. split; reflexivity. }
-        apply gstep_output. exact Hoq. }
-      eexists _, (O_event (emit (m, orig)) [m] :: fta).
-      split.
-      { eapply star_step; [ exact Hstara | ]. exact Hstep1. }
-      split.
-      { cbn [flat_map inputs_of]. rewrite silent_star_inputs by exact Hsila. reflexivity. }
-      constructor.
-      + exact HRa.(fR_inputs).
-      + cbn [flat_map app outputs_of map fst]. f_equal. exact HRa.(fR_outputs).
-      + eapply fgraph_step_preserves_state_wf; [ exact HRa.(fR_wf) | exact Hstep1 ].
-      + exact HRa.(fR_nodes).
-      + eapply delivered_to_pop_output with (s1 := fsa) (s2 := ns) (m := m) (orig := orig).
-        * apply HRa.(fR_wf).(fwf_queues). rewrite Hoq.
-          apply in_app_iff. right. left. reflexivity.
-        * eapply dest_msgs_output_append with (oms := [(m, orig)]).
-          -- reflexivity.
-          -- cbn [graph_output_queue]. rewrite Hoq, <- Permutation_middle.
-             reflexivity.
-        * intros d. destruct d; reflexivity.
-        * intros k. reflexivity.
-        * cbn [queue_at_dest graph_output_queue].
-          rewrite H, <- Permutation_middle. reflexivity.
-        * exact HRa.(fR_delivered).
   Qed.
 End __.
