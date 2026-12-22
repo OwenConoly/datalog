@@ -7,7 +7,7 @@ From Stdlib Require Import Program.Equality.
 
 From ATL Require Import ATL Div Common Reshape.
 
-From Inferpad Require Import TensorToResult ReifyExamples ATLPhoas.
+From Inferpad Require Import Reify TensorToResult ReifyExamples ATLPhoas.
 From Datalog Require Import Datalog Tactics Blocks.
 
 From coqutil Require Import Map.Interface Map.Properties Tactics Permutation Eqb.
@@ -970,7 +970,8 @@ Qed.
 (* shorter way of doing sizeof_prop' *)
 Fixpoint lo_zero {n} (e : pATLexpr' interp_type_tagged n) : Prop :=
 match e with
-| Gen _ lo _ body => interp_pZexpr' lo = 0%Z /\ forall x, lo_zero (body x)
+| Gen _ lo hi body => interp_pZexpr' lo = 0%Z /\ 
+    forall z, (0 <= z < interp_pZexpr' hi)%Z -> lo_zero (body (itervarZ z))
 | Sum _ _ _ body => forall x, lo_zero (body x)
 | Guard _ _ b => lo_zero b
 | Lbind _ _ e1 e2 => lo_zero e1 /\ forall x, lo_zero (e2 x)
@@ -1367,7 +1368,7 @@ Proof.
   set (r := (k mod Z.of_nat b)%Z) in *.
   assert (Hq1 : (q < Z.of_nat (length t))%Z) by nia.
   (* the key fact: entry k of flatten t is entry (q, r) of t *)
-  assert (Hfl : Common.flatten t _[k] = t _[q; r]).
+  assert (Hfl : (Common.flatten t) _[k] = t _[q; r]).
   { replace (Common.flatten t)
       with (Common.flatten_trunc (length t * length (t _[0])) t)
       by (unfold Common.flatten, Common.flatten_trunc;
@@ -1465,7 +1466,7 @@ Proof.
   intros Hc Hget.
   pose proof (consistent_transpose _ _ _ _ Hc) as Hct.
   pose proof (consistent_length _ _ _ Hct) as Htlen.
-  assert (Hrowlen : length (transpose t _[i]) = length t) by (eapply get_length; exact Hct).
+  assert (Hrowlen : length ((transpose t) _[i]) = length t) by (eapply get_length; exact Hct).
   assert (Hcollen : length (t _[j]) = b)                  by (eapply get_length; exact Hc).
 
   cbn [get_R_opt] in Hget.
@@ -1648,11 +1649,11 @@ Proof.
   simpl in Hget.
   rewrite Hlo in Hget.
   destruct idxs as [| i rest]; [cbn in Hget; discriminate |].
-  destruct (get_R_opt_genr _ _ _ _ _ Hget) as [_ Hget'].
+  destruct (get_R_opt_genr _ _ _ _ _ Hget) as [Hrange Hget'].
   destruct (ctx_extend_ok ctx m idxs0' i Hidxs Hfst Hdepth Hcompl)
     as (Hidx2 & Hfst2 & Hdepth2 & Hcompl2).
   pose proof (H2 m (itervarZ i) (S m) (idxs0' ++ [VZ i])
-    (Hbody _) Hidx2 Hfst2 Hdepth2 Hcompl2) as IH.
+    (Hbody i Hrange) Hidx2 Hfst2 Hdepth2 Hcompl2) as IH.
   specialize (IH rest val Hget').
   replace (idxs0' ++ map VZ (i :: rest))
     with ((idxs0' ++ [VZ i]) ++ map VZ rest)
@@ -2281,5 +2282,102 @@ Qed.
 (* see Reify.v - prove string spec *)
 Check add_reified.
 Print add_reified.
+Print TensorAdd.add.
+
+Compute lower_main (add_reified (var_of nat) 1 1 2 2 (1, 0) (2, 0)) 0.
+
+(* helper lemma for add_correct because this is used twice*)
+Lemma get_R_opt_1212 (t : dim_n 4) (i j k l : Z) :
+  consistent t (1, (2, (1, (2, tt)))) ->
+  (0 <= i < 1)%Z -> (0 <= j < 2)%Z -> (0 <= k < 1)%Z -> (0 <= l < 2)%Z ->
+  exists r, get_R_opt t [i; j; k; l] = Some r.
+Proof.
+intros Hcons Hi Hj Hk Hl.
+pose proof (consistent_get i _ _ _ Hcons) as C1.
+pose proof (consistent_get j _ _ _ C1) as C2.
+pose proof (consistent_get k _ _ _ C2) as C3.
+exists (t _[i; j; k; l]).
+cbn [get_R_opt].
+match goal with |- context [@Datatypes.length ?A ?x] =>
+  assert (L0 : @Datatypes.length A x = 1) by exact (consistent_length _ _ _ Hcons) end.
+rewrite L0.
+match goal with |- context [@Datatypes.length ?A ?x] =>
+  assert (L1 : @Datatypes.length A x = 2) by exact (consistent_length _ _ _ C1) end.
+rewrite L1.
+match goal with |- context [@Datatypes.length ?A ?x] =>
+  assert (L2 : @Datatypes.length A x = 1) by exact (consistent_length _ _ _ C2) end.
+rewrite L2.
+match goal with |- context [@Datatypes.length ?A ?x] =>
+  assert (L3 : @Datatypes.length A x = 2) by exact (consistent_length _ _ _ C3) end.
+rewrite L3.
+simpl.
+assert (B : forall a b : Z, (0 <= a < b)%Z -> ((0 <=? a) && (a <? b))%Z = true).
+{ intros a b H. apply Bool.andb_true_iff.
+  split; [apply Z.leb_le | apply Z.ltb_lt]; lia. }
+rewrite (B i 1%Z ltac:(lia)).
+rewrite (B j 2%Z ltac:(lia)).
+rewrite (B k 1%Z ltac:(lia)).
+rewrite (B l 2%Z ltac:(lia)).
+reflexivity.
+Qed.
+
+(* complete with a real example *)
+Theorem add_correct (P1 P2 : result) (t1 t2 : dim_n 4) :
+  consistent t1 (1, (2, (1, (2, tt)))) ->
+  consistent t2 (1, (2, (1, (2, tt)))) ->
+  complete_at (n := 4) P1 [] t1 ->
+  complete_at (n := 4) P2 [] t2 ->
+  complete_at (n := 4)
+    (blocks_prog.interp
+       (lower_main (add_reified (var_of result) 1 1 2 2 (P1, 0) (P2, 0)) true_rel))
+    [] (TensorAdd.add 1 1 2 2 t1 t2).
+Proof.
+  intros Hcons1 Hcons2 Hc1 Hc2. unfold lower_main.
+  pose (add_lit := fun var (m1 m2 : var (tensor_n 4)) =>
+    (Gen 3 (ZLit 0%Z) (ZLit 1%Z) (fun i =>     Gen 2 (ZLit 0%Z) (ZLit 2%Z) (fun j =>
+     Gen 1 (ZLit 0%Z) (ZLit 1%Z) (fun k =>
+     Gen 0 (ZLit 0%Z) (ZLit 2%Z) (fun l =>
+     Scalar (SBop Mul (Get 4 m1 [ZVar i; ZVar j; ZVar k; ZVar l])
+                      (Get 4 m2 [ZVar i; ZVar j; ZVar k; ZVar l])))))) : pATLexpr' var 4)).
+  replace (lower_pATLexpr' (lower_pATLexpr (add_reified (var_of result) 1 1 2 2 (P1, 0) (P2, 0))) 0 true_rel)
+     with (lower_pATLexpr' (add_lit (var_of result) (P1, 0) (P2, 0)) 0 true_rel)
+     by reflexivity.
+  replace (TensorAdd.add 1 1 2 2 t1 t2) with (interp_pATLexpr' (add_lit interp_type_tagged t1 t2)).
+  - apply lower_pATLexpr'_works with 
+      (ctx := [ {| ctx_elt_t := tensor_n 4; ctx_elt_p1 := (P1, 0); ctx_elt_p2 := t1 |};
+            {| ctx_elt_t := tensor_n 4; ctx_elt_p1 := (P2, 0); ctx_elt_p2 := t2 |} ]).
+    + unfold add_lit. simpl. split; [ reflexivity | intros z Hz; split; [ reflexivity | intros z0 Hz0]].
+      split; [reflexivity | intros z1 Hz1; split; [reflexivity | intros z2 Hz2 ]]. split.
+      * exact (get_R_opt_1212 t1 z z0 z1 z2 Hcons1 Hz Hz0 Hz1 Hz2).
+      * exact (get_R_opt_1212 t2 z z0 z1 z2 Hcons2 Hz Hz0 Hz1 Hz2).
+    + unfold add_lit. apply wf_Gen; [constructor | constructor | ].
+      intros x1 x2. simpl. apply wf_Gen; [ constructor | constructor | ].
+      intros x0 x3. simpl. apply wf_Gen; [ constructor | constructor | ].
+      intros x4 x5. simpl. apply wf_Gen; [constructor | constructor | ].
+      intros x6 x7. simpl. apply wf_Scalar. apply wf_SBop.
+      { apply wf_Get. 
+        - simpl. tauto.
+        - repeat constructor; simpl; tauto. }
+      { apply wf_Get.
+        - simpl. tauto.
+        - repeat constructor; simpl; tauto. }
+    + constructor.
+    + constructor.
+    + intros k P depth tv H. simpl in H.
+      destruct H as [H | [H | H]].
+      * apply (f_equal ctx_depth) in H. simpl in H. lia.
+      * apply (f_equal ctx_depth) in H. simpl in H. lia.
+      * contradiction.
+    + intros k P depth tv HIn. 
+    change (entry_complete [] {| ctx_elt_t := tensor_n k; ctx_elt_p1 := (P, depth); ctx_elt_p2 := tv |}). 
+      destruct HIn.
+      * rewrite <- H. simpl. apply Hc1.
+      * destruct H as [H | []]. rewrite <- H. simpl. apply Hc2.
+  - reflexivity.
+Qed.
+
+  
+(* prove sound_at *)
+
 
 End __.
