@@ -115,26 +115,21 @@ Arguments fnode_state : clear implicits.
 
 Section __.
   Context `{params : datalog_params}.
-  Context {node_id : node_idT} {message : Type}.
+  Context {node_id : node_idT} {message : Type} {node_id_eq : Eqb node_id}.
   #[local] Instance sender_label : sender_labelT := source.
   Context {cg : comp_graph.params message node_id}.
 
-  Definition fmessage : Type := fwd_from * message.
   Definition finit (n : node_id) : fnode_state node_id comp_graph.worker_state message :=
     {| fnode_node := comp_graph.worker_init n;
       fnode_pending := [];
       fnode_to_consume := []; |}.
-  Context (fts : source -> message -> fwd_from -> fwd_to -> bool).
 
-  Check comp_graph.forward.
-  Definition fforward cur dst (fm : fmessage) :=
-    let (src, m) := fm in
-    fts cur
+  Context (fts : source -> fwd_from -> message -> list fwd_to).
 
-  #[local] Instance fparams : comp_graph.params fmessage node_id :=
+  #[local] Instance fparams : comp_graph.params (fmessage message) node_id :=
     {| comp_graph.worker_state := fnode_state _ comp_graph.worker_state _;
-      comp_graph.forward := _;
-      comp_graph.worker_step := fnode_step;
+      comp_graph.forward cur dst m := eqb dst m.(fmessage.dest);
+      comp_graph.worker_step n := fnode_step (comp_graph.worker_step n) (fts (node_source n)) n;
       comp_graph.worker_init := finit; |}.
 
   Context {graph : graph.graph location} {graph_ok : graph.ok graph}.
