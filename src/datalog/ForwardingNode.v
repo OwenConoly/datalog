@@ -1,20 +1,68 @@
 From Stdlib Require Import List Permutation Morphisms.
-From Datalog Require Import List Datalog Smallstep Tactics Graph Map Default Node.
+From Datalog Require Import List Datalog Smallstep Tactics IOGraph Graph2WithIO Default Node Eqb.
 From GraphSearch Require Import GraphInterface Examples MoreTrees.
 From coqutil Require Import Map.Interface Map.Properties.
 From coqutil Require Import Eqb Tactics Tactics.fwd.
 Import ListNotations.
 Import node.
 
+Abbreviation channel_id := nat (only parsing).
+
+Module fwd_from.
+  Variant fwd_from {node_id : nodeT} :=
+    | input
+    | self
+    | node (_ : node_id) (_ : channel_id).
+  Scheme Boolean Equality for fwd_from.
+  Section eqb.
+    Context {node_id : nodeT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
+    #[export] Instance eqb {node_id : nodeT} `{Eqb node_id} : Eqb fwd_from := fwd_from_beq _ eqb.
+    #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
+  End eqb.
+End fwd_from. Export (hints) fwd_from. Abbreviation fwd_from := fwd_from.fwd_from.
+#[export] Register Scheme fwd_from.eqb as beq for fwd_from.fwd_from.
+
+Module fwd_to.
+  Variant fwd_to {node_id : nodeT} :=
+    | output
+    | self
+    | node (_ : node_id) (_ : channel_id).
+  Scheme Boolean Equality for fwd_to.
+  Section eqb.
+    Context {node_id : nodeT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
+    #[export] Instance eqb {node_id : nodeT} `{Eqb node_id} : Eqb fwd_to := fwd_to_beq _ eqb.
+    #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
+  End eqb.
+End fwd_to. Export (hints) fwd_to. Abbreviation fwd_to := fwd_to.fwd_to.
+#[export] Register Scheme fwd_to.eqb as beq for fwd_to.fwd_to.
+
+Module fmessage.
+  Section __.
+    Context {node_id : nodeT} {message : Type}.
+
+    (*problem: this makes no sense when dest = output and the source is a node, since then what should the channel be?
+      i think this is just a result of the dumb asymmetry where outputs and inputs don't have channels.
+     *)
+    Record fmessage := mk
+      { src : fwd_from;
+        msg : message;
+        dest : destn }.
+
+    Definition of_src_destn
+  End __.
+  Arguments fmessage {node_id} message.
+End fmessage. Abbreviation fmessage := fmessage.fmessage.
+
 Section __.
-  Context {node_state : Type}.
+  Context {node_id : nodeT} {node_state : Type}.
   Context {message label : Type}.
   Context (node_step : node_state -> IO_event label message -> node_state -> Prop).
+  Context (fwd_tbl : fwd_from -> message -> list fwd_to).
 
   Record fnode_state :=
     { fnode_node : node_state;
-      fnode_pending : list (message * source);
-      fnode_to_consume : list (message * source);
+      fnode_pending : list (message * fwd_from);
+      fnode_to_consume : list message;
     }.
 
   Variant fnode_label :=
@@ -22,30 +70,36 @@ Section __.
   | forward_label (_ : message)
   | consume_label (_ : message).
 
-  Variant fnode_step (fnode_keep : message -> source -> bool) (self : node_id) :
-    fnode_state -> IO_event fnode_label (message * source) -> fnode_state -> Prop :=
+  message * fwd_from -> list fmessage :=
+    map (fun fto =>
+           {| fmessage.src :=
+      )
+      (fwd_tbl m ffrom)
+
+  Variant fnode_step (fnode_keep : message -> source -> bool) :
+    fnode_state -> IO_event fnode_label (fmessage message) -> fnode_state -> Prop :=
   | fnode_input fs m :
-    fnode_step _ _ fs (I_event m)
+    fnode_step _ fs (I_event m)
                {| fnode_node := fs.(fnode_node);
-                  fnode_pending := m :: fs.(fnode_pending);
-                  fnode_to_consume := fs.(fnode_to_consume) |}
+                 fnode_pending := (m.(fmessage.msg), m.(fmessage.src)) :: fs.(fnode_pending);
+                 fnode_to_consume := fs.(fnode_to_consume) |}
   | fnode_deduce fs ns' lbl outs :
     node_step fs.(fnode_node) (O_event lbl outs) ns' ->
-    fnode_step _ _ fs (O_event (deduce_label lbl) [])
+    fnode_step _ fs (O_event (deduce_label lbl) [])
                {| fnode_node := ns';
-                  fnode_pending := map (fun f => (f, node_source self)) outs ++ fs.(fnode_pending);
-                  fnode_to_consume := fs.(fnode_to_consume) |}
+                 fnode_pending := map (fun f => (f, fwd_from.self)) outs ++ fs.(fnode_pending);
+                 fnode_to_consume := fs.(fnode_to_consume) |}
   | fnode_route fs q1 q2 f orig :
     fs.(fnode_pending) = q1 ++ (f, orig) :: q2 ->
-    fnode_step _ _ fs (O_event (forward_label f) [(f, orig)])
+    fnode_step _ fs (O_event (forward_label f) [(f, orig)])
                {| fnode_node := fs.(fnode_node);
-                  fnode_pending := q1 ++ q2;
-                  fnode_to_consume :=
-                    if fnode_keep f orig
-                    then (f, orig) :: fs.(fnode_to_consume)
-                    else fs.(fnode_to_consume) |}
-  | fnode_consume fs ns' q1 q2 f orig :
-    fs.(fnode_to_consume) = q1 ++ (f, orig) :: q2 ->
+                 fnode_pending := q1 ++ q2;
+                 fnode_to_consume :=
+                   if fnode_keep f orig
+                   then f :: fs.(fnode_to_consume)
+                   else fs.(fnode_to_consume) |}
+  | fnode_consume fs ns' q1 q2 f :
+    fs.(fnode_to_consume) = q1 ++ f :: q2 ->
     node_step fs.(fnode_node) (I_event f) ns' ->
     fnode_step _ _ fs (O_event (consume_label f) [])
                {| fnode_node := ns';
@@ -58,17 +112,31 @@ Arguments fnode_state : clear implicits.
 
 Section __.
   Context `{params : datalog_params}.
-  Context {node_state : Type}.
-  Context {label : Type}.
+  Context {node_id : nodeT} {message : Type}.
   #[local] Instance sender_label : sender_labelT := source.
-  Context (node_step : node_id -> node_state -> IO_event label message -> node_state -> Prop).
-  Context (nforward : source -> rel -> list destn).
-  Context {forwarding_table : map.map (rel * source) (list destn)}.
-  Context {forwarding_tables : map.map source forwarding_table}.
-  Context {forwarding_table_ok : map.ok forwarding_table}.
-  Context {forwarding_tables_ok : map.ok forwarding_tables}.
+  Context {cg : comp_graph.params message node_id}.
+
+  Definition fmessage : Type := fwd_from * message.
+  Definition finit (n : node_id) : fnode_state node_id comp_graph.worker_state message :=
+    {| fnode_node := comp_graph.worker_init n;
+      fnode_pending := [];
+      fnode_to_consume := []; |}.
+  Context (fts : source -> message -> fwd_from -> fwd_to -> bool).
+
+  Check comp_graph.forward.
+  Definition fforward cur dst (fm : fmessage) :=
+    let (src, m) := fm in
+    fts cur
+
+  #[local] Instance fparams : comp_graph.params fmessage node_id :=
+    {| comp_graph.worker_state := fnode_state _ comp_graph.worker_state _;
+      comp_graph.forward := _;
+      comp_graph.worker_step := fnode_step;
+      comp_graph.worker_init := finit; |}.
+
   Context {graph : graph.graph location} {graph_ok : graph.ok graph}.
-  Context (fts : forwarding_tables).
+  Context (fts : forall (n : node) (R : rel) (channel : nat), destn * nat).
+  Context (prog_at : node_id -> node_prog).
 
   Local Abbreviation fgraph_node_state :=
     (graph_node_state (message * source) (fnode_label message label) (fnode_state node_state message)).
