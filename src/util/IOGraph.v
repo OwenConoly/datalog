@@ -85,6 +85,9 @@ Section withNode.
   #[export] Instance location_eqb_ok : Eqb_ok location_eqb.
   Proof. eqb_ok. Qed.
 End withNode.
+#[export] Register Scheme source_eqb as beq for source.
+#[export] Register Scheme destn_eqb as beq for destn.
+#[export] Register Scheme location_eqb as beq for location.
 
 Section withNode.
   Context {node : node_idT} {node_fin : Fin.Fin node}.
