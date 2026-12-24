@@ -7,7 +7,7 @@ From Datalog Require Import Pftree.
 Import ListNotations.
 
 Module comp_graph.
-  Class params (message : Type) (node_id : nodeT) :=
+  Class params (message : Type) (node_id : node_idT) :=
     { worker_state : Type;
       worker_label : Type;
       forward : source -> destn -> message -> bool;
@@ -16,7 +16,7 @@ Module comp_graph.
 
   Module node.
     Section __.
-      Context {message} {node_id : nodeT} {cg : params message node_id}.
+      Context {message} {node_id : node_idT} {cg : params message node_id}.
 
       Record node :=
         { worker : worker_state;
@@ -304,7 +304,7 @@ End comp_graph. Abbreviation comp_graph := comp_graph.comp_graph.
 
 Module logic_graph.
   Import comp_graph.
-  Class params (message : Type) (node_id : nodeT) :=
+  Class params (message : Type) (node_id : node_idT) :=
     { claim : Type;
       interp_claim : source -> claim -> list message -> Prop;
       npred_transf : node_id -> list message -> claim -> Prop;
@@ -312,7 +312,7 @@ Module logic_graph.
       combines : node_id -> list (source * claim) -> claim -> Prop }.
 
   Section __.
-    Context {message} {node_id : nodeT} {node_id_fin : Fin.Fin node_id}
+    Context {message} {node_id : node_idT} {node_id_fin : Fin.Fin node_id}
       {cg : comp_graph.params message node_id} {lg : params message node_id}.
 
     (*TODO can we just have d of type node?*)

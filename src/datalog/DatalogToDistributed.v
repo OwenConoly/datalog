@@ -13,7 +13,7 @@ Section __.
   Context (Hmeta_rules : program.meta_rules_valid p).
   Context (Hp_good : Forall (fun R => is_input R = false) (program.concl_rels p)).
 
-  Context {node : nodeT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
+  Context {node : node_idT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
 
   #[local] Instance sender_label : sender_labelT := source.
 

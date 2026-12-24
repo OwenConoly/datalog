@@ -4,11 +4,11 @@ From Stdlib Require Import List Permutation Relations.
 From Datalog Require Import Smallstep FinTypeclass Function List Relations Eqb Tactics.
 Import ListNotations.
 
-Definition nodeT := Type. Existing Class nodeT.
-#[global] Typeclasses Transparent nodeT.
+Definition node_idT := Type. Existing Class node_idT.
+#[global] Typeclasses Transparent node_idT.
 
 Section withNode.
-  Context {node : nodeT}.
+  Context {node : node_idT}.
 
   Variant source :=
     | node_source (_ : node)
@@ -71,7 +71,7 @@ Scheme Boolean Equality for destn.
 Scheme Boolean Equality for location.
 
 Section withNode.
-  Context {node : nodeT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb}.
+  Context {node : node_idT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb}.
 
   #[export] Instance source_eqb : Eqb source := source_beq _ eqb.
   #[export] Instance source_eqb_ok : Eqb_ok source_eqb.
@@ -87,7 +87,7 @@ Section withNode.
 End withNode.
 
 Section withNode.
-  Context {node : nodeT} {node_fin : Fin.Fin node}.
+  Context {node : node_idT} {node_fin : Fin.Fin node}.
 
   #[export, refine] Instance source_Fin : Fin.Fin source :=
     {| Fin.all := input_source :: map node_source (Fin.all node) |}.

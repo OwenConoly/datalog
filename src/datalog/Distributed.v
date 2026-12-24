@@ -7,7 +7,7 @@ Import node.
 
 Section Distributed.
   Context `{params : datalog_params}.
-  Context {node : nodeT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
+  Context {node : node_idT} {node_eqb : Eqb node} {node_eqb_ok : Eqb_ok node_eqb} {node_finite : Fin.Fin node}.
   Context (graph_prog : node -> program).
   Context (Hmrv : forall n, program.meta_rules_valid (graph_prog n)).
   Context (is_input : rel -> bool).

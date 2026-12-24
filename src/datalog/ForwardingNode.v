@@ -9,28 +9,28 @@ Import node.
 Abbreviation channel_id := nat (only parsing).
 
 Module fwd_from.
-  Variant fwd_from {node_id : nodeT} :=
+  Variant fwd_from {node_id : node_idT} :=
     | input
     | self
     | node (_ : node_id) (_ : channel_id).
   Scheme Boolean Equality for fwd_from.
   Section eqb.
-    Context {node_id : nodeT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
-    #[export] Instance eqb {node_id : nodeT} `{Eqb node_id} : Eqb fwd_from := fwd_from_beq _ eqb.
+    Context {node_id : node_idT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
+    #[export] Instance eqb {node_id : node_idT} `{Eqb node_id} : Eqb fwd_from := fwd_from_beq _ eqb.
     #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
   End eqb.
 End fwd_from. Export (hints) fwd_from. Abbreviation fwd_from := fwd_from.fwd_from.
 #[export] Register Scheme fwd_from.eqb as beq for fwd_from.fwd_from.
 
 Module fwd_to.
-  Variant fwd_to {node_id : nodeT} :=
+  Variant fwd_to {node_id : node_idT} :=
     | output
     | self
     | node (_ : node_id) (_ : channel_id).
   Scheme Boolean Equality for fwd_to.
   Section eqb.
-    Context {node_id : nodeT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
-    #[export] Instance eqb {node_id : nodeT} `{Eqb node_id} : Eqb fwd_to := fwd_to_beq _ eqb.
+    Context {node_id : node_idT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
+    #[export] Instance eqb {node_id : node_idT} `{Eqb node_id} : Eqb fwd_to := fwd_to_beq _ eqb.
     #[export] Instance eqb_ok : Eqb_ok eqb. Proof. eqb_ok. Qed.
   End eqb.
 End fwd_to. Export (hints) fwd_to. Abbreviation fwd_to := fwd_to.fwd_to.
@@ -38,7 +38,7 @@ End fwd_to. Export (hints) fwd_to. Abbreviation fwd_to := fwd_to.fwd_to.
 
 Module fmessage.
   Section __.
-    Context {node_id : nodeT} {message : Type}.
+    Context {node_id : node_idT} {message : Type}.
 
     (*problem: this makes no sense when dest = output and the source is a node, since then what should the channel be?
       i think this is just a result of the dumb asymmetry where outputs and inputs don't have channels.
@@ -54,7 +54,7 @@ Module fmessage.
 End fmessage. Abbreviation fmessage := fmessage.fmessage.
 
 Section __.
-  Context {node_id : nodeT} {node_state : Type}.
+  Context {node_id : node_idT} {node_state : Type}.
   Context {message label : Type}.
   Context (node_step : node_state -> IO_event label message -> node_state -> Prop).
   Context (fwd_tbl : fwd_from -> message -> list fwd_to).
@@ -112,7 +112,7 @@ Arguments fnode_state : clear implicits.
 
 Section __.
   Context `{params : datalog_params}.
-  Context {node_id : nodeT} {message : Type}.
+  Context {node_id : node_idT} {message : Type}.
   #[local] Instance sender_label : sender_labelT := source.
   Context {cg : comp_graph.params message node_id}.
 
