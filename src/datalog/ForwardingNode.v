@@ -10,9 +10,8 @@ Abbreviation channel_id := nat (only parsing).
 
 Module fwd_from.
   Variant fwd_from {node_id : node_idT} :=
-    | input
-    | self
-    | node (_ : node_id) (_ : channel_id).
+  | self
+  | other (_ : source) (_ : channel_id).
   Scheme Boolean Equality for fwd_from.
   Section eqb.
     Context {node_id : node_idT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
@@ -24,9 +23,8 @@ End fwd_from. Export (hints) fwd_from. Abbreviation fwd_from := fwd_from.fwd_fro
 
 Module fwd_to.
   Variant fwd_to {node_id : node_idT} :=
-    | output
-    | self
-    | node (_ : node_id) (_ : channel_id).
+  | self
+  | other (_ : destn) (_ : channel_id).
   Scheme Boolean Equality for fwd_to.
   Section eqb.
     Context {node_id : node_idT} {nid_eqb : Eqb node_id} {nid_eqb_ok : Eqb_ok nid_eqb}.
@@ -40,24 +38,36 @@ Module fmessage.
   Section __.
     Context {node_id : node_idT} {message : Type}.
 
-    (*problem: this makes no sense when dest = output and the source is a node, since then what should the channel be?
-      i think this is just a result of the dumb asymmetry where outputs and inputs don't have channels.
-     *)
-    Record fmessage := mk
-      { src : fwd_from;
+    Record fmessage :=
+      { src : source;
+        ch : channel_id;
         msg : message;
         dest : destn }.
 
-    Definition of_src_destn
+    (*if node [this] has forwarding table [fwd_tbl] and has received message [m] from [ffrom], what fmessages should it output?*)
+    Definition outputs_of fwd_tbl this (m : message) (ffrom : fwd_from) : list fmessage :=
+      flat_map
+        (fun fto =>
+           match fto with
+           | fwd_to.self => []
+           | fwd_to.other dst ch =>
+               [{| src := node_source this;
+                  ch := ch;
+                  msg := m;
+                  dest := dst |}]
+           end)
+        (fwd_tbl ffrom m).
   End __.
   Arguments fmessage {node_id} message.
 End fmessage. Abbreviation fmessage := fmessage.fmessage.
 
 Section __.
   Context {node_id : node_idT} {node_state : Type}.
+  Context {node_id_eqb : Eqb node_id}.
   Context {message label : Type}.
   Context (node_step : node_state -> IO_event label message -> node_state -> Prop).
   Context (fwd_tbl : fwd_from -> message -> list fwd_to).
+  Context (this : node_id).
 
   Record fnode_state :=
     { fnode_node : node_state;
@@ -70,42 +80,35 @@ Section __.
   | forward_label (_ : message)
   | consume_label (_ : message).
 
-  message * fwd_from -> list fmessage :=
-    map (fun fto =>
-           {| fmessage.src :=
-      )
-      (fwd_tbl m ffrom)
-
-  Variant fnode_step (fnode_keep : message -> source -> bool) :
+  Variant fnode_step :
     fnode_state -> IO_event fnode_label (fmessage message) -> fnode_state -> Prop :=
   | fnode_input fs m :
-    fnode_step _ fs (I_event m)
+    fnode_step fs (I_event m)
                {| fnode_node := fs.(fnode_node);
-                 fnode_pending := (m.(fmessage.msg), m.(fmessage.src)) :: fs.(fnode_pending);
+                 fnode_pending := (m.(fmessage.msg), fwd_from.other m.(fmessage.src) m.(fmessage.ch)) :: fs.(fnode_pending);
                  fnode_to_consume := fs.(fnode_to_consume) |}
   | fnode_deduce fs ns' lbl outs :
     node_step fs.(fnode_node) (O_event lbl outs) ns' ->
-    fnode_step _ fs (O_event (deduce_label lbl) [])
+    fnode_step fs (O_event (deduce_label lbl) [])
                {| fnode_node := ns';
                  fnode_pending := map (fun f => (f, fwd_from.self)) outs ++ fs.(fnode_pending);
                  fnode_to_consume := fs.(fnode_to_consume) |}
-  | fnode_route fs q1 q2 f orig :
-    fs.(fnode_pending) = q1 ++ (f, orig) :: q2 ->
-    fnode_step _ fs (O_event (forward_label f) [(f, orig)])
+  | fnode_route fs q1 q2 m ffrom :
+    fs.(fnode_pending) = q1 ++ (m, ffrom) :: q2 ->
+    fnode_step fs (O_event (forward_label m) (fmessage.outputs_of fwd_tbl this m ffrom))
                {| fnode_node := fs.(fnode_node);
                  fnode_pending := q1 ++ q2;
                  fnode_to_consume :=
-                   if fnode_keep f orig
-                   then f :: fs.(fnode_to_consume)
+                   if inb fwd_to.self (fwd_tbl ffrom m)
+                   then m :: fs.(fnode_to_consume)
                    else fs.(fnode_to_consume) |}
   | fnode_consume fs ns' q1 q2 f :
     fs.(fnode_to_consume) = q1 ++ f :: q2 ->
     node_step fs.(fnode_node) (I_event f) ns' ->
-    fnode_step _ _ fs (O_event (consume_label f) [])
+    fnode_step fs (O_event (consume_label f) [])
                {| fnode_node := ns';
-                  fnode_pending := fs.(fnode_pending);
-                  fnode_to_consume := q1 ++ q2 |}.
-
+                 fnode_pending := fs.(fnode_pending);
+                 fnode_to_consume := q1 ++ q2 |}.
 End __.
 Arguments fnode_label : clear implicits.
 Arguments fnode_state : clear implicits.
