@@ -1,5 +1,5 @@
 From Stdlib Require Import List Permutation Morphisms.
-From Datalog Require Import List Datalog Smallstep Tactics IOGraph Graph2WithIO Default Node Eqb FinTypeclass.
+From Datalog Require Import List Datalog Smallstep Tactics IOGraph Graph2WithIO Default Node Eqb FinTypeclass Map.
 From GraphSearch Require Import GraphInterface Examples MoreTrees.
 From coqutil Require Import Map.Interface Map.Properties.
 From coqutil Require Import Eqb Tactics Tactics.fwd.
@@ -176,57 +176,6 @@ Section __.
       logic_graph.safe := fsafe;
       logic_graph.combines := fcombines;
     |}.
-
-  Definition nforwardb (s : source) d f := inb d (nforward s (message.rel f)).
-
-  Definition ngraph_step :=
-    graph_step
-      nforwardb
-      node_step.
-
-  Definition fforward (s : source) (mn : rel * source) : list destn :=
-    get_or_default (get_or_default fts s) mn.
-
-  Definition fforwardb s d '(f, orig) := inb d (fforward s (message.rel f, orig)).
-
-  Definition corresp (e : fnIO_event) (e' : fIO_event) : Prop :=
-    match e with
-    | O_event lbl msgs => exists msgs', e' = O_event lbl msgs' /\ msgs = map fst msgs'
-    | I_event msg => e' = I_event (msg, input_source)
-    end.
-
-  Definition fnode_keep_at n :=
-    fun f orig => inb (node_destn n) (nforward orig (message.rel f)).
-
-  Definition fgraph_step g1 e g2 :=
-    exists e',
-      corresp e e' /\
-        graph_step
-          fforwardb
-          (fun n => fnode_step (node_step n) (fnode_keep_at n) n)
-          g1 e' g2.
-
-  Definition silent_event (e : fnIO_event) :=
-    match e with
-    | O_event (run _ (forward_label _)) _ => True
-    | O_event (receive _ _) _ => True
-    | _ => False
-    end.
-
-  Lemma silent_event_dec e :
-    silent_event e \/ ~ silent_event e.
-  Proof. destruct e as [m | lbl outs]; [ | destruct lbl as [n m | n [lbl | f | f] | m] ]; simpl; auto. Qed.
-
-  Lemma silent_event_inputs e :
-    silent_event e -> inputs_of e = [].
-  Proof. destruct e as [m | lbl outs]; [ destruct 1 | reflexivity ]. Qed.
-
-  Lemma silent_star_inputs t :
-    Forall silent_event t -> flat_map inputs_of t = [].
-  Proof.
-    induction 1 as [ | e t He _ IH ]; [ reflexivity | ].
-    cbn [flat_map]. rewrite IH, app_nil_r. apply silent_event_inputs, He.
-  Qed.
 
   Definition forwarding_graph (mn : rel * source) :=
     graph.of_edges
