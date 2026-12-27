@@ -1,5 +1,5 @@
 (*worth comparing to https://compcert.org/doc/html/compcert.common.Smallstep.html*)
-From Stdlib Require Import List Permutation RelationClasses.
+From Stdlib Require Import List Permutation.
 From coqutil Require Import Semantics.OmniSmallstepCombinators.
 From coqutil Require Import Tactics.fwd.
 From Datalog Require Import Tactics List.
@@ -43,22 +43,6 @@ Section io.
 
   Definition labels_of (e : IO_event) :=
     match e with O_event lbl _ => [lbl] | _ => [] end.
-
-  Lemma inputs_of_map_I_event (l : list message) :
-    flat_map inputs_of (map I_event l) = l.
-  Proof. induction l; cbn; congruence. Qed.
-
-  Lemma inputs_of_map_O_event {A} (f : A -> label) (g : A -> list message) (l : list A) :
-    flat_map inputs_of (map (fun x => O_event (f x) (g x)) l) = [].
-  Proof. induction l; cbn; congruence. Qed.
-
-  Lemma outputs_of_map_I_event (l : list message) :
-    flat_map outputs_of (map I_event l) = [].
-  Proof. induction l; cbn; congruence. Qed.
-
-  Lemma outputs_of_map_O_event {A} (f : A -> label) (g : A -> list message) (l : list A) :
-    flat_map outputs_of (map (fun x => O_event (f x) (g x)) l) = flat_map g l.
-  Proof. induction l; cbn; congruence. Qed.
 End io.
 
 Arguments IO_event : clear implicits.
@@ -78,7 +62,6 @@ Section step.
   Context {state label message : Type}.
   Context (step : state -> IO_event label message -> state -> Prop).
   Context (allowed : list message (*multiset*) -> Prop).
-  Context (outputs_wf : list message -> Prop).
 
   Definition input_total :=
     forall s m, exists s', step s (I_event m) s'.
@@ -275,40 +258,7 @@ Section step.
           -- rewrite <- app_assoc. exact Hout''.
   Qed.
 
-  Lemma will_output_step :
-    forall s e s' t o,
-      step s e s' ->
-      will_output s t o ->
-      will_output s' (e :: t) o.
-  Proof.
-    intros s e s' t o Hstep Hwill.
-    cbv [will_output] in *.
-    remember (s, t) as st eqn:Est.
-    revert s e s' t Hstep Est.
-    induction Hwill as [[s0 t0] HP | [s0 t0] midset Hcan Hmid IH];
-      intros s_orig e_orig s_new t_orig Hstep [= -> ->].
-    - apply eventually_done. cbn in HP |- *.
-      apply in_or_app. right. exact HP.
-    - destruct Hcan as [lbl Hcan].
-      apply eventually_step_cps. exists lbl.
-      intros s_d t_d Hstar_d Hallow_d.
-      assert (Hstar_combined : star step s_orig (t_d ++ [e_orig]) s_d).
-      { eapply star_app; [apply star_one; exact Hstep | exact Hstar_d]. }
-      assert (Hallow_o : allowed (flat_map inputs_of ((t_d ++ [e_orig]) ++ t_orig))).
-      { rewrite <- app_assoc. exact Hallow_d. }
-      specialize (Hcan s_d (t_d ++ [e_orig]) Hstar_combined Hallow_o).
-      destruct Hcan as [Hmid_left | (s'' & outs & Hstep_a & Hmidset)].
-      + left. pose proof (Hmid _ Hmid_left) as Hev.
-        rewrite <- app_assoc in Hev. exact Hev.
-      + right. exists s'', outs. split; [exact Hstep_a|].
-        pose proof (Hmid _ Hmidset) as Hev.
-        rewrite <- app_assoc in Hev. exact Hev.
-  Qed.
-
   Context (initial : state).
-
-  Definition outputs_well_formed :=
-    forall t s, star step initial t s -> outputs_wf (flat_map outputs_of t).
 
   Definition ev_stable (P : state * list (IO_event label message) -> Prop) : Prop :=
     forall s s' e t,
