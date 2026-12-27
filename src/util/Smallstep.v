@@ -77,114 +77,8 @@ Definition translate_step {NS L M M'} (t : M' -> M)
 Section step.
   Context {state label message : Type}.
   Context (step : state -> IO_event label message -> state -> Prop).
-  Context (equiv : message -> message -> Prop).
-  Context {equiv_equiv : Equivalence equiv}.
-  Context {stmt} (claim : stmt -> list message -> Prop).
-  Context (consistent : stmt -> list message (*a multiset*) -> Prop).
   Context (allowed : list message (*multiset*) -> Prop).
-  Context (claim_output : stmt -> list message -> Prop).
-  Context (consistent_output : stmt -> list message -> Prop).
-
-  Context (allowed_submultiset : multiset_monotone_dec allowed).
-  Context (consistent_mono : forall s, multiset_monotone_inc (consistent s)).
-  Context (claim_mono : forall s, incl_mod_mono_inc equiv (claim s)).
-  Context (claim_output_mono : forall s, incl_mod_mono_inc equiv (claim_output s)).
-
-  Definition consistent_le (claim consistent : stmt -> list message -> Prop) l1 l2 :=
-    forall s,
-      claim s l1 ->
-      consistent s l1 ->
-      consistent s l2.
-
-  Definition consistently_incl (claim consistent : stmt -> list message -> Prop) l1 l2 :=
-    incl_mod equiv l1 l2 /\ consistent_le claim consistent l1 l2.
-
-  Lemma consistently_incl_refl l : consistently_incl claim consistent l l.
-  Proof.
-    split; [ exact (incl_mod_refl equiv l) | intros s _ Hc; exact Hc ].
-  Qed.
-
-  Lemma consistently_incl_grow_r l1 l2 l2' :
-    consistently_incl claim consistent l1 l2 -> submultiset l2 l2' ->
-    consistently_incl claim consistent l1 l2'.
-  Proof.
-    intros (Hincl & Hle) Hsub. split.
-    - eapply (incl_mod_trans equiv);
-        [ exact Hincl | exact (incl_mod_of_submultiset equiv _ _ Hsub) ].
-    - intros s Hcl Hco. exact (consistent_mono s l2 l2' (Hle s Hcl Hco) Hsub).
-  Qed.
-
-  Lemma consistently_incl_shrink_l l1 l1' l2 :
-    submultiset l1' l1 -> consistently_incl claim consistent l1 l2 ->
-    consistently_incl claim consistent l1' l2.
-  Proof.
-    intros Hsub (Hincl & Hle). split.
-    - eapply (incl_mod_trans equiv);
-        [ exact (incl_mod_of_submultiset equiv _ _ Hsub) | exact Hincl ].
-    - intros s Hcl Hco. apply (Hle s).
-      + eapply claim_mono; [ exact Hcl | exact (incl_mod_of_submultiset equiv _ _ Hsub) ].
-      + exact (consistent_mono s l1' l1 Hco Hsub).
-  Qed.
-
-  CoInductive noncontradictory_wf (claim consistent : stmt -> list message -> Prop)
-    (wf : list message -> Prop) (l1 l2 : list message) : Prop :=
-  | nc_intro l1' :
-    submultiset l1 l1' ->
-    wf l1' ->
-    consistently_incl claim consistent l2 l1' ->
-    noncontradictory_wf _ _ _ l2 l1' ->
-    noncontradictory_wf _ _ _ l1 l2.
-
-  Definition noncontradictory_inputs := noncontradictory_wf claim consistent allowed.
   Context (outputs_wf : list message -> Prop).
-  Context (outputs_wf_consistent :
-             forall s l, outputs_wf l -> claim_output s l -> consistent_output s l).
-  Definition noncontradictory_outputs := noncontradictory_wf claim_output consistent_output outputs_wf.
-
-  Lemma noncontradictory_wf_refl (wf : list message -> Prop) l :
-    wf l -> noncontradictory_wf claim consistent wf l l.
-  Proof.
-    cofix CIH. intros Hwf. econstructor.
-    - apply submultiset_refl.
-    - exact Hwf.
-    - exact (consistently_incl_refl l).
-    - apply CIH. exact Hwf.
-  Qed.
-
-  Lemma noncontradictory_refl l : allowed l -> noncontradictory_inputs l l.
-  Proof. exact (noncontradictory_wf_refl allowed l). Qed.
-
-  Lemma noncontradictory_wf_of_submultiset (wf : list message -> Prop) l1 l2 :
-    submultiset l1 l2 -> wf l2 -> noncontradictory_wf claim consistent wf l1 l2.
-  Proof.
-    intros Hsub Hwf. econstructor.
-    - exact Hsub.
-    - exact Hwf.
-    - exact (consistently_incl_refl l2).
-    - apply noncontradictory_wf_refl. exact Hwf.
-  Qed.
-
-  Lemma noncontradictory_wf_shrink_l (wf : list message -> Prop) l1 l1' l2 :
-    submultiset l1' l1 -> noncontradictory_wf claim consistent wf l1 l2 ->
-    noncontradictory_wf claim consistent wf l1' l2.
-  Proof.
-    intros Hsub [m Hsubm Hwf Hci Htail]. econstructor.
-    - eapply submultiset_trans; [ exact Hsub | exact Hsubm ].
-    - exact Hwf.
-    - exact Hci.
-    - exact Htail.
-  Qed.
-
-  Lemma noncontradictory_wf_shrink_r (wf : list message -> Prop) l1 l2 l2' :
-    submultiset l2' l2 -> noncontradictory_wf claim consistent wf l1 l2 ->
-    noncontradictory_wf claim consistent wf l1 l2'.
-  Proof.
-    intros Hsub [m Hsubm Hwf Hci Htail]. econstructor.
-    - exact Hsubm.
-    - exact Hwf.
-    - eapply consistently_incl_shrink_l; [ exact Hsub | exact Hci ].
-    - eapply noncontradictory_wf_shrink_l; [ exact Hsub | exact Htail ].
-  Qed.
 
   Definition input_total :=
     forall s m, exists s', step s (I_event m) s'.
@@ -340,9 +234,6 @@ Section step.
         flat_map inputs_of t' = [] /\
         In output (flat_map outputs_of (t' ++ t)).
 
-  Definition might_output_equiv start t o :=
-    exists o', equiv o' o /\ might_output start t o'.
-
   Definition produces (init : state) (inputs : list message) (output : message) : Prop :=
     exists t ns,
       star step init t ns /\
@@ -352,11 +243,6 @@ Section step.
   Definition will_output start t (output : message) : Prop :=
     eventually will_step
       (fun '(_, t') => In output (flat_map outputs_of t'))
-      (start, t).
-
-  Definition will_output_equiv start t (output : message) : Prop :=
-    eventually will_step
-      (fun '(_, t') => exists o', equiv o' output /\ In o' (flat_map outputs_of t'))
       (start, t).
 
   Lemma will_implies_might :
@@ -419,200 +305,10 @@ Section step.
         rewrite <- app_assoc in Hev. exact Hev.
   Qed.
 
-  Lemma will_equiv_implies_might_equiv s t o :
-    allowed (flat_map inputs_of t) ->
-    will_output_equiv s t o ->
-    might_output_equiv s t o.
-  Proof.
-    intros Hall Hwill. unfold will_output_equiv in Hwill.
-    destruct (eventually_will_step_to_star _ s t Hall Hwill)
-      as (s' & tr & Hstar & Hinp & (o' & Hequiv & Hin)).
-    exists o'. split; [exact Hequiv|].
-    exists tr, s'. split; [exact Hstar | split; [exact Hinp | exact Hin]].
-  Qed.
-
-  Lemma will_output_equiv_step s e s' t o :
-    step s e s' ->
-    will_output_equiv s t o ->
-    will_output_equiv s' (e :: t) o.
-  Proof.
-    intros Hstep Hwill.
-    cbv [will_output_equiv] in *.
-    remember (s, t) as st eqn:Est.
-    revert s e s' t Hstep Est.
-    induction Hwill as [[s0 t0] HP | [s0 t0] midset Hcan Hmid IH];
-      intros s_orig e_orig s_new t_orig Hstep [= -> ->].
-    - apply eventually_done. destruct HP as (o' & Heq & Hin).
-      exists o'. split; [exact Heq|]. cbn. apply in_or_app. right. exact Hin.
-    - destruct Hcan as [lbl Hcan].
-      apply eventually_step_cps. exists lbl.
-      intros s_d t_d Hstar_d Hallow_d.
-      assert (Hstar_combined : star step s_orig (t_d ++ [e_orig]) s_d).
-      { eapply star_app; [apply star_one; exact Hstep | exact Hstar_d]. }
-      assert (Hallow_o : allowed (flat_map inputs_of ((t_d ++ [e_orig]) ++ t_orig))).
-      { rewrite <- app_assoc. exact Hallow_d. }
-      specialize (Hcan s_d (t_d ++ [e_orig]) Hstar_combined Hallow_o).
-      destruct Hcan as [Hmid_left | (s'' & outs & Hstep_a & Hmidset)].
-      + left. pose proof (Hmid _ Hmid_left) as Hev.
-        rewrite <- app_assoc in Hev. exact Hev.
-      + right. exists s'', outs. split; [exact Hstep_a|].
-        pose proof (Hmid _ Hmidset) as Hev.
-        rewrite <- app_assoc in Hev. exact Hev.
-  Qed.
-
-  Lemma will_output_equiv_star s t' s' t o :
-    star step s t' s' ->
-    will_output_equiv s t o ->
-    will_output_equiv s' (t' ++ t) o.
-  Proof.
-    intros Hstar Hwill. induction Hstar; eauto.
-    eapply will_output_equiv_step; eassumption.
-  Qed.
-
   Context (initial : state).
 
   Definition outputs_well_formed :=
     forall t s, star step initial t s -> outputs_wf (flat_map outputs_of t).
-
-  Definition might_implies_will_equiv_at s t :=
-    forall o,
-      might_output s t o ->
-      will_output_equiv s t o.
-
-  Definition might_implies_will_equiv :=
-    forall t s o,
-      star step initial t s ->
-      allowed (flat_map inputs_of t) ->
-      might_output s t o ->
-      will_output_equiv s t o.
-
-  Definition might_implies_will_equiv' :=
-    forall t s o,
-      star step initial t s ->
-      allowed (flat_map inputs_of t) ->
-      In o (flat_map outputs_of t) ->
-      forall s' t',
-        noncontradictory_inputs (flat_map inputs_of t) (flat_map inputs_of t') ->
-        consistently_incl claim consistent (flat_map inputs_of t) (flat_map inputs_of t') ->
-        star step initial t' s' ->
-        allowed (flat_map inputs_of t') ->
-        will_output_equiv s' t' o.
-
-  Lemma might_output_step_preserved :
-    might_implies_will_equiv ->
-    forall ns tau e ns' o,
-      allowed (flat_map inputs_of (e :: tau)) ->
-      star step initial tau ns ->
-      step ns e ns' ->
-      might_output_equiv ns tau o ->
-      might_output_equiv ns' (e :: tau) o.
-  Proof.
-    intros Hmiw ns tau e ns' o Halt Hstar Hstep Hcan.
-    destruct Hcan as (o' & Hequiv & Hmo).
-    assert (Halt_tau : allowed (flat_map inputs_of tau)).
-    { eapply allowed_submultiset; [exact Halt|].
-      exists (inputs_of e). cbn [flat_map]. apply Permutation_app_comm. }
-    pose proof (Hmiw tau ns o' Hstar Halt_tau Hmo) as Hwill.
-    pose proof (will_output_equiv_step ns e ns' tau o' Hstep Hwill) as Hwill'.
-    pose proof (will_equiv_implies_might_equiv ns' (e :: tau) o' Halt Hwill') as Hmoe.
-    destruct Hmoe as (o'' & Hequiv2 & Hmo'').
-    exists o''. split; [| exact Hmo''].
-    destruct equiv_equiv as [_ _ Htrans]. eapply Htrans; [exact Hequiv2 | exact Hequiv].
-  Qed.
-
-  Definition monotone :=
-    forall t1 t2 s1 s2 o,
-      star step initial t1 s1 ->
-      star step s1 t2 s2 ->
-      allowed (flat_map inputs_of t1) ->
-      allowed (flat_map inputs_of (t2 ++ t1)) ->
-      might_output s1 t1 o ->
-      might_output_equiv s2 (t2 ++ t1) o.
-
-  Definition monotone_mod_equiv :=
-    forall t1 t2 s1 s2 o,
-      star step initial t1 s1 ->
-      star step initial t2 s2 ->
-      allowed (flat_map inputs_of t1) ->
-      allowed (flat_map inputs_of t2) ->
-      noncontradictory_inputs (flat_map inputs_of t1) (flat_map inputs_of t2) ->
-      consistently_incl claim consistent (flat_map inputs_of t1) (flat_map inputs_of t2) ->
-      might_output s1 t1 o ->
-      might_output_equiv s2 t2 o.
-
-  Definition monotone_multiset :=
-    forall t1 t2 s1 s2 o,
-      star step initial t1 s1 ->
-      star step initial t2 s2 ->
-      allowed (flat_map inputs_of t1) ->
-      allowed (flat_map inputs_of t2) ->
-      submultiset (flat_map inputs_of t1) (flat_map inputs_of t2) ->
-      might_output s1 t1 o ->
-      might_output_equiv s2 t2 o.
-
-  Lemma monotone_multiset_of_mod_equiv : monotone_mod_equiv -> monotone_multiset.
-  Proof.
-    intros Hmono t1 t2 s1 s2 o Hs1 Hs2 Hal1 Hal2 Hsub Hmight.
-    apply (Hmono t1 t2 s1 s2 o Hs1 Hs2 Hal1 Hal2); [ | | exact Hmight ].
-    - apply noncontradictory_wf_of_submultiset; [ exact Hsub | exact Hal2 ].
-    - split.
-      + exact (incl_mod_of_submultiset equiv _ _ Hsub).
-      + intros s _ Hcons. exact (consistent_mono s (flat_map inputs_of t1) (flat_map inputs_of t2) Hcons Hsub).
-  Qed.
-
-  Lemma miw'_iff_miw_and_monotone' :
-    might_implies_will_equiv' <-> might_implies_will_equiv /\ monotone_mod_equiv.
-  Proof.
-    split.
-    - (* -> *)
-      intros Hmiw'. split.
-      + (* might_implies_will_equiv *)
-        intros t s o Hstar Hall Hcan.
-        destruct Hcan as (T_a & s_f & Hstar_a & Hinp_a & Hout).
-        pose proof (star_app _ _ _ _ _ _ Hstar Hstar_a) as Hstar_T.
-        assert (HallT : allowed (flat_map inputs_of (T_a ++ t))).
-        { rewrite flat_map_app, Hinp_a. exact Hall. }
-        apply (Hmiw' (T_a ++ t) s_f o Hstar_T HallT Hout s t).
-        * rewrite flat_map_app, Hinp_a. cbn [app].
-          apply noncontradictory_refl. exact Hall.
-        * rewrite flat_map_app, Hinp_a. apply consistently_incl_refl.
-        * exact Hstar.
-        * exact Hall.
-      + (* monotone_mod_equiv *)
-        intros t1 t2 s1 s2 o Hstar1 Hstar2 Hall1 Hall2 Hnc Hincl Hcan1.
-        destruct Hcan1 as (T_a & s_f & Hstar_a & Hinp_a & Hout).
-        pose proof (star_app _ _ _ _ _ _ Hstar1 Hstar_a) as Hstar_T.
-        assert (HallT : allowed (flat_map inputs_of (T_a ++ t1))).
-        { rewrite flat_map_app, Hinp_a. exact Hall1. }
-        assert (HncT : noncontradictory_inputs (flat_map inputs_of (T_a ++ t1)) (flat_map inputs_of t2)).
-        { rewrite flat_map_app, Hinp_a. exact Hnc. }
-        assert (HinclT : consistently_incl claim consistent (flat_map inputs_of (T_a ++ t1)) (flat_map inputs_of t2)).
-        { rewrite flat_map_app, Hinp_a. exact Hincl. }
-        pose proof (Hmiw' (T_a ++ t1) s_f o Hstar_T HallT Hout s2 t2 HncT HinclT Hstar2 Hall2)
-          as Hwill.
-        exact (will_equiv_implies_might_equiv s2 t2 o Hall2 Hwill).
-    - (* <- *)
-      intros [Hmiw Hmono] t s o Hstar Hall Hout s' t' Hnc Hincl Hstar' Hall'.
-      assert (Hmst : might_output s t o).
-      { exists [], s. split; [constructor|]. split; [reflexivity|]. cbn. exact Hout. }
-      pose proof (Hmono t t' s s' o Hstar Hstar' Hall Hall' Hnc Hincl Hmst) as Hmoe.
-      destruct Hmoe as (o'' & Hequiv & Hmo).
-      pose proof (Hmiw t' s' o'' Hstar' Hall' Hmo) as Hwill.
-      unfold will_output_equiv in *.
-      eapply eventually_weaken; [exact Hwill|].
-      intros [sf tf] (w & Heqw & Hinw). exists w. split; [| exact Hinw].
-      destruct equiv_equiv as [_ _ Htrans]. eapply Htrans; [exact Heqw | exact Hequiv].
-  Qed.
-
-  Lemma miw_monotone :
-    might_implies_will_equiv ->
-    monotone.
-  Proof.
-    intros Hmiw t1 t2 s1 s2 o Hstar1 Hstar2 Hall1 Hallt Hcan.
-    pose proof (Hmiw t1 s1 o Hstar1 Hall1 Hcan) as Hwill.
-    apply (will_equiv_implies_might_equiv s2 (t2 ++ t1) o Hallt).
-    exact (will_output_equiv_star s1 t2 s2 t1 o Hstar2 Hwill).
-  Qed.
 
   Definition ev_stable (P : state * list (IO_event label message) -> Prop) : Prop :=
     forall s s' e t,
@@ -734,32 +430,6 @@ Section step.
       + simpl. intros. fwd. auto.
   Qed.
 
-  Lemma will_output_all outs ns t :
-    might_implies_will_equiv ->
-    star step initial t ns ->
-    allowed (flat_map inputs_of t) ->
-    Forall (might_output_equiv ns t) outs ->
-    eventually will_step
-      (fun '(_, t') => Forall (fun o => exists o', equiv o o' /\ In o' (flat_map outputs_of t')) outs) (ns, t).
-  Proof.
-    intros Hmiw Hstar Hallow HF.
-    eapply eventually_weaken.
-    - eapply (eventually_will_step_Forall
-                (map (fun o => (fun '(_, t') => exists o', equiv o o' /\ In o' (flat_map outputs_of t'))) outs)
-                (ns, t)).
-      + rewrite Forall_map, Forall_forall. intros o _.
-        apply (ev_stable_ex_out (fun o' => equiv o o')).
-      + rewrite Forall_map. eapply Forall_impl; [exact HF|]. intros o Hmoe.
-        destruct Hmoe as (o' & Hequiv & Hmo).
-        pose proof (Hmiw t ns o' Hstar Hallow Hmo) as HW.
-        unfold will_output_equiv in HW.
-        eapply eventually_weaken; [exact HW|].
-        intros [sf tf] (w & Heqw & Hinw). exists w. split; [| exact Hinw].
-        destruct equiv_equiv as [_ Hsym Htrans].
-        eapply Htrans; [apply Hsym; exact Hequiv | apply Hsym; exact Heqw].
-    - intros [s' t'] H. rewrite Forall_map in H. exact H.
-  Qed.
-
   (* Extract a concrete run realizing an [eventually will_step] goal: run the
      cooperative (empty) demon, so the committed steps become an input-free
      [star].  Generalizes [will_implies_might] to any trace predicate [Q]. *)
@@ -790,111 +460,7 @@ Section step.
           -- rewrite <- app_assoc. exact HQf.
   Qed.
 
-  Lemma reproduce_outputs :
-    might_implies_will_equiv' ->
-    forall t s t' s',
-      star step initial t s ->
-      star step initial t' s' ->
-      allowed (flat_map inputs_of t) ->
-      allowed (flat_map inputs_of t') ->
-      noncontradictory_inputs (flat_map inputs_of t) (flat_map inputs_of t') ->
-      consistently_incl claim consistent (flat_map inputs_of t) (flat_map inputs_of t') ->
-      exists tf sf,
-        star step s' tf sf /\
-        flat_map inputs_of tf = [] /\
-        incl_mod equiv (flat_map outputs_of t) (flat_map outputs_of (tf ++ t')).
-  Proof.
-    intros Hmiw' t s t' s' Hstar Hstar' Hallt Hallt' Hnc Hci.
-    pose proof (proj1 miw'_iff_miw_and_monotone' Hmiw') as (Hmiw & Hmono).
-    assert (HF : Forall (might_output_equiv s' t') (flat_map outputs_of t)).
-    { apply Forall_forall. intros o Ho.
-      assert (Hmo : might_output s t o).
-      { exists [], s. split; [apply star_refl | split; [reflexivity | cbn [app]; exact Ho]]. }
-      exact (Hmono t t' s s' o Hstar Hstar' Hallt Hallt' Hnc Hci Hmo). }
-    pose proof (will_output_all (flat_map outputs_of t) s' t' Hmiw Hstar' Hallt' HF) as Hev.
-    destruct (will_step_extract _ s' t' Hallt' Hev) as (tf & sf & Hstarf & Hinpf & HQ).
-    exists tf, sf. split; [ exact Hstarf | ]. split; [ exact Hinpf | ].
-    intros o Ho. rewrite Forall_forall in HQ. destruct (HQ o Ho) as (o' & Hequiv & Hin).
-    exists o'. split; [ exact Hin | exact Hequiv ].
-  Qed.
-
-  Lemma noncontradictory_drive :
-    input_total ->
-    forall (t t' : list (IO_event label message)) s,
-      noncontradictory_inputs (flat_map inputs_of t) (flat_map inputs_of t') ->
-      exists tr sf,
-        star step s tr sf /\
-        flat_map outputs_of tr = [] /\
-        allowed (flat_map inputs_of (tr ++ t)) /\
-        consistently_incl claim consistent (flat_map inputs_of t') (flat_map inputs_of (tr ++ t)) /\
-        noncontradictory_inputs (flat_map inputs_of t') (flat_map inputs_of (tr ++ t)).
-  Proof.
-    intros Hit t t' s Hnc.
-    destruct Hnc as [l' [rest Hperm] HallL Hci Htail].
-    destruct (star_recv_map Hit rest s) as (sf & Hstartr).
-    assert (Hinp : Permutation (flat_map inputs_of (map I_event rest ++ t)) l').
-    { rewrite flat_map_app, inputs_of_map_I_event.
-      eapply Permutation_trans; [ apply Permutation_app_comm | apply Permutation_sym; exact Hperm ]. }
-    assert (Hsub_TL : submultiset (flat_map inputs_of (map I_event rest ++ t)) l')
-      by (exists []; rewrite app_nil_r; apply Permutation_sym; exact Hinp).
-    exists (map I_event rest), sf.
-    split; [ exact Hstartr | ].
-    split; [ apply outputs_of_map_I_event | ].
-    split; [ eapply allowed_submultiset; [ exact HallL | exact Hsub_TL ] | ].
-    split.
-    - eapply consistently_incl_grow_r; [ exact Hci | ].
-      exists []. rewrite app_nil_r. exact Hinp.
-    - eapply noncontradictory_wf_shrink_r; [ exact Hsub_TL | exact Htail ].
-  Qed.
-
-  Lemma noncontradictory_outputs_of_inputs t s t' s' :
-    might_implies_will_equiv' ->
-    input_total ->
-    outputs_well_formed ->
-    star step initial t s ->
-    star step initial t' s' ->
-    allowed (flat_map inputs_of t') ->
-    noncontradictory_inputs (flat_map inputs_of t) (flat_map inputs_of t') ->
-    noncontradictory_outputs (flat_map outputs_of t) (flat_map outputs_of t').
-  Proof.
-    intros Hmiw' Hit Howf.
-    revert t s t' s'.
-    cofix CIH. intros t s t' s' Hstar Hstar' Hallt' Hnc.
-    destruct (noncontradictory_drive Hit t t' s Hnc)
-      as (tr & sT & Hstarr & Houttr & HallT & HciT & HncT).
-    assert (HstarT : star step initial (tr ++ t) sT)
-      by (eapply star_app; [ exact Hstar | exact Hstarr ]).
-    destruct (reproduce_outputs Hmiw' t' s' (tr ++ t) sT
-                Hstar' HstarT Hallt' HallT HncT HciT)
-      as (tf & sTf & Hstarf & Hinpf & Hcov).
-    assert (HstarTf : star step initial (tf ++ tr ++ t) sTf)
-      by (eapply star_app; [ exact HstarT | exact Hstarf ]).
-    assert (Hsub_out : submultiset (flat_map outputs_of t) (flat_map outputs_of (tf ++ tr ++ t))).
-    { rewrite !flat_map_app, Houttr. cbn [app].
-      exists (flat_map outputs_of tf). apply Permutation_app_comm. }
-    assert (Hwf_out : outputs_wf (flat_map outputs_of (tf ++ tr ++ t)))
-      by (eapply Howf; exact HstarTf).
-    assert (Hci_out : consistently_incl claim_output consistent_output (flat_map outputs_of t') (flat_map outputs_of (tf ++ tr ++ t))).
-    { split; [ exact Hcov | ].
-      intros s0 Hcl _.
-      apply outputs_wf_consistent; [ exact Hwf_out | eapply claim_output_mono; [ exact Hcl | exact Hcov ] ]. }
-    assert (Halltf : allowed (flat_map inputs_of (tf ++ tr ++ t))).
-    { rewrite flat_map_app, Hinpf. cbn [app]. exact HallT. }
-    assert (Hnctf : noncontradictory_inputs (flat_map inputs_of t') (flat_map inputs_of (tf ++ tr ++ t))).
-    { rewrite flat_map_app, Hinpf. cbn [app]. exact HncT. }
-    econstructor; try eassumption.
-    eapply CIH; eassumption.
-  Qed.
-
   Context (D : list message -> message -> Prop).
-
-  Definition complete :=
-    forall t s,
-      star step initial t s ->
-      allowed (flat_map inputs_of t) ->
-      forall output,
-        D (flat_map inputs_of t) output ->
-        will_output_equiv s t output.
 
   Definition sound :=
     forall t s,
@@ -903,8 +469,6 @@ Section step.
       forall output,
         In output (flat_map outputs_of t) ->
         D (flat_map inputs_of t) output.
-
-  Definition described_by := sound /\ complete.
 
   Definition complete_weak :=
     forall t s,
@@ -916,14 +480,6 @@ Section step.
 
   Definition described_by_weak := sound /\ complete_weak.
 
-  Lemma complete_weak_implies_strong :
-    complete_weak ->
-    might_implies_will_equiv ->
-    complete.
-  Proof.
-    intros Hweak Hcan t s Hstar Hall o HD.
-    apply Hcan; auto.
-  Qed.
 End step.
 
 Section weaken_allowed.
@@ -954,10 +510,6 @@ End weaken_allowed.
 Section steps_corresp.
   Context {label1 label2 message : Type}.
   Context (allowed : list message -> Prop).
-  Context (equiv : message -> message -> Prop).
-  Context {equiv_equiv : Equivalence equiv}.
-  Context {stmt} (claim : stmt -> list message -> Prop).
-  Context (consistent : stmt -> list message -> Prop).
   Local Abbreviation IO_event1 := (IO_event label1 message).
   Local Abbreviation IO_event2 := (IO_event label2 message).
 
@@ -1034,13 +586,6 @@ Section steps_corresp.
       - exact (R_outputs_corresp _ _ _ _ HR output Hout1).
     Qed.
 
-    Definition steps_corresp_sound' :=
-      forall ns1 inps o,
-        star step1 initial1 (map I_event inps) ns1 ->
-        allowed inps ->
-        will_output_equiv step1 equiv allowed ns1 (map I_event inps) o ->
-        produces step2 initial2 inps o.
-
     Lemma sound_sound D :
       sound step2 allowed initial2 D ->
       steps_corresp_sound ->
@@ -1055,31 +600,5 @@ Section steps_corresp.
       rewrite Hinp in HD. exact HD.
     Qed.
 
-    Lemma steps_corresp_sound'_implies_sound :
-      input_total step1 ->
-      might_implies_will_equiv' step1 equiv claim consistent allowed initial1 ->
-      steps_corresp_sound' ->
-      steps_corresp_sound.
-    Proof.
-      intros Hit1 Hmiw1 Hscs' inps o Hallowed Hprod1.
-      destruct Hprod1 as (t1 & ns1 & Hstar1 & Hinp1 & Hout1).
-      assert (Hall1 : allowed (flat_map inputs_of t1)) by (rewrite Hinp1; exact Hallowed).
-      destruct (star_recv_map step1 Hit1 (flat_map inputs_of t1) initial1) as (ns1' & Hstar1').
-      assert (Hall' : allowed (flat_map inputs_of (map I_event (flat_map inputs_of t1) : list IO_event1))).
-      {  rewrite inputs_of_map_I_event. exact Hall1. }
-      assert (Hincl : consistently_incl equiv claim consistent (flat_map inputs_of t1)
-                           (flat_map inputs_of (map I_event (flat_map inputs_of t1) : list IO_event1))).
-      { rewrite inputs_of_map_I_event. apply (consistently_incl_refl equiv claim consistent). }
-      assert (Hnc : noncontradictory_inputs equiv claim consistent allowed (flat_map inputs_of t1)
-                         (flat_map inputs_of (map I_event (flat_map inputs_of t1) : list IO_event1))).
-      { rewrite inputs_of_map_I_event. apply noncontradictory_refl; assumption. }
-      rewrite <- Hinp1. eapply Hscs'; eauto.
-    Qed.
-
-    Fail Fail Definition steps_equiv :=
-      exists D,
-        (*monotone D /\*)
-        described_by step1 equiv allowed initial1 D /\
-          described_by step2 equiv allowed initial2 D.
   End steps.
 End steps_corresp.
