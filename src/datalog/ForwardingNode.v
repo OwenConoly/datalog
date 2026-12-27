@@ -1,5 +1,5 @@
 From Stdlib Require Import List Permutation Morphisms.
-From Datalog Require Import List Datalog Smallstep Tactics IOGraph Graph2WithIO Default Node Eqb.
+From Datalog Require Import List Datalog Smallstep Tactics IOGraph Graph2WithIO Default Node Eqb FinTypeclass.
 From GraphSearch Require Import GraphInterface Examples MoreTrees.
 From coqutil Require Import Map.Interface Map.Properties.
 From coqutil Require Import Eqb Tactics Tactics.fwd.
@@ -45,18 +45,25 @@ Module fmessage.
         dest : destn }.
 
     (*if node [this] has forwarding table [fwd_tbl] and has received message [m] from [ffrom], what fmessages should it output?*)
-    Definition outputs_of fwd_tbl this (m : message) (ffrom : fwd_from) : list fmessage :=
+    Definition outputs_of fwd_tbl this (ffrom : fwd_from) (m : message) : list fmessage :=
       flat_map
         (fun fto =>
            match fto with
            | fwd_to.self => []
            | fwd_to.other dst ch =>
-               [{| src := node_source this;
+               [{| src := this;
                   ch := ch;
                   msg := m;
                   dest := dst |}]
            end)
         (fwd_tbl ffrom m).
+
+    Definition outputs_of_fmessage fwd_tbl this (fm : fmessage) : list fmessage :=
+      outputs_of fwd_tbl this (fwd_from.other fm.(src) fm.(ch)) fm.(msg).
+
+    Context {node_id_eqb : Eqb node_id}.
+    Definition to_keep fwd_tbl (m : fmessage) : list message :=
+      if inb fwd_to.self (fwd_tbl (fwd_from.other m.(src) m.(ch)) m.(msg)) then [m.(msg)] else [].
   End __.
   Arguments fmessage {node_id} message.
 End fmessage. Abbreviation fmessage := fmessage.fmessage.
@@ -95,7 +102,7 @@ Section __.
                  fnode_to_consume := fs.(fnode_to_consume) |}
   | fnode_route fs q1 q2 m ffrom :
     fs.(fnode_pending) = q1 ++ (m, ffrom) :: q2 ->
-    fnode_step fs (O_event (forward_label m) (fmessage.outputs_of fwd_tbl this m ffrom))
+    fnode_step fs (O_event (forward_label m) (fmessage.outputs_of fwd_tbl (node_source this) ffrom m))
                {| fnode_node := fs.(fnode_node);
                  fnode_pending := q1 ++ q2;
                  fnode_to_consume :=
@@ -115,7 +122,8 @@ Arguments fnode_state : clear implicits.
 
 Section __.
   Context `{params : datalog_params}.
-  Context {node_id : node_idT} {message : Type} {node_id_eq : Eqb node_id}.
+  Context {node_id : node_idT} {message : Type} {node_id_eq : Eqb node_id} {node_id_Fin : Fin.Fin node_id}.
+
   #[local] Instance sender_label : sender_labelT := source.
   Context {cg : comp_graph.params message node_id}.
 
@@ -126,34 +134,48 @@ Section __.
 
   Context (fts : source -> fwd_from -> message -> list fwd_to).
 
-  #[local] Instance fparams : comp_graph.params (fmessage message) node_id :=
+  #[local] Instance fcomp_params : comp_graph.params (fmessage message) node_id :=
     {| comp_graph.worker_state := fnode_state _ comp_graph.worker_state _;
       comp_graph.forward cur dst m := eqb dst m.(fmessage.dest);
       comp_graph.worker_step n := fnode_step (comp_graph.worker_step n) (fts (node_source n)) n;
       comp_graph.worker_init := finit; |}.
 
   Context {graph : graph.graph location} {graph_ok : graph.ok graph}.
-  Context (fts : forall (n : node) (R : rel) (channel : nat), destn * nat).
-  Context (prog_at : node_id -> node_prog).
 
-  Local Abbreviation fgraph_node_state :=
-    (graph_node_state (message * source) (fnode_label message label) (fnode_state node_state message)).
-  Local Abbreviation ngraph_node_state := (graph_node_state message label node_state).
-
-  Context {fgraph_state : map.map node_id fgraph_node_state}.
-  Context {fgraph_state_ok : map.ok fgraph_state}.
-  Context {ngraph_state : map.map node_id ngraph_node_state}.
-  Context {ngraph_state_ok : map.ok ngraph_state}.
-
-  Local Abbreviation flabel := (graph_label (message * source) (fnode_label message label)).
-  Local Abbreviation nlabel := (graph_label message label).
-  Local Abbreviation fnIO_event := (Smallstep.IO_event flabel message).
-  Local Abbreviation fIO_event := (Smallstep.IO_event flabel (message * source)).
-  Local Abbreviation nIO_event := (Smallstep.IO_event nlabel message).
   Local Abbreviation pebble := (location * message)%type.
 
-  Local Abbreviation fgstate := (graph_state (message * source) (fnode_label message label) (fnode_state node_state message)).
-  Local Abbreviation ngstate := (graph_state message label node_state).
+  Context {lg : logic_graph.params message node_id} {lg_ok : logic_graph.ok cg lg}.
+
+  Definition fclaim : Type := lg.(logic_graph.claim) * list (fmessage message).
+
+  Definition finterp_claim (src : source) (c_fms : fclaim) (outs : list (fmessage message)) : Prop :=
+    let (c, should_forward) := c_fms in
+    exists orig forig forwarded,
+      Permutation outs (forig ++ forwarded) /\
+        Permutation forig (flat_map (fmessage.outputs_of (fts src) src fwd_from.self) orig) /\
+        logic_graph.interp_claim src c orig /\
+        submultiset should_forward forwarded.
+
+  Definition fnpred_transf (n : node_id) (inps : list (fmessage message)) (c_fms : fclaim) : Prop :=
+    let (c, should_forward) := c_fms in
+    logic_graph.npred_transf n (flat_map (fmessage.to_keep (fts (node_source n))) inps) c /\
+      submultiset should_forward (flat_map (fmessage.outputs_of_fmessage (fts (node_source n)) (node_source n)) inps).
+
+  Definition fsafe (src : source) (outs : list (fmessage message)) :=
+    exists orig forig forwarded,
+      Permutation outs (forig ++ forwarded) /\
+        logic_graph.safe src orig /\
+        True(*problem: no way to constrain [forwarded] here*).
+
+  Definition fcombines (n : node_id) (inps : list (source * fclaim)) (c : fclaim) : Prop :=
+    True (*TODO*).
+
+  #[local] Instance flogic_params : logic_graph.params (fmessage message) node_id :=
+    {| logic_graph.interp_claim := finterp_claim;
+      logic_graph.npred_transf := fnpred_transf;
+      logic_graph.safe := fsafe;
+      logic_graph.combines := fcombines;
+    |}.
 
   Definition nforwardb (s : source) d f := inb d (nforward s (message.rel f)).
 
